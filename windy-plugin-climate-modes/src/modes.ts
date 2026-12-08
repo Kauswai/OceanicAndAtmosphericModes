@@ -1145,7 +1145,7 @@ export function setDataUrl(url: string | null): void {
     }
 }
 
-async function fetchJson(url: string, timeoutMs = 20000): Promise<unknown> {
+async function fetchJson(url: string, timeoutMs = 45000): Promise<unknown> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
@@ -1163,28 +1163,35 @@ async function fetchJson(url: string, timeoutMs = 20000): Promise<unknown> {
 
 /** Loads modes.json from the configured URL, falling back to the local dev server. */
 export async function loadModesData(): Promise<{ data: ModesData; url: string }> {
-    const urls = [getDataUrl()];
-    if (!urls.includes(DEV_DATA_URL)) {
+    // the configured address, then the published default; the local dev server only when
+    // the configured address is itself local
+    const configured = getDataUrl();
+    const urls = [configured];
+    if (!urls.includes(DEFAULT_DATA_URL)) {
+        urls.push(DEFAULT_DATA_URL);
+    }
+    if (configured.includes('localhost') && !urls.includes(DEV_DATA_URL)) {
         urls.push(DEV_DATA_URL);
     }
-    let lastError: unknown = null;
+    const errors: string[] = [];
     for (const url of urls) {
         try {
             const data = (await fetchJson(url)) as ModesData;
             if (!data?.monthly?.series || !data?.tele) {
-                throw new Error('Unexpected data format');
+                throw new Error('unexpected data format');
             }
             if ((data.version || 1) < 2) {
-                throw new Error('Old data format: the data job has not run with this plugin version yet');
+                throw new Error('old data format (the data job has not finished publishing yet, try again in a few minutes)');
             }
             data.official = data.official || {};
             data.weekly = data.weekly || {};
             return { data, url };
         } catch (e) {
-            lastError = new Error(`${url}: ${(e as Error).message}`);
+            const msg = (e as Error).name === 'AbortError' ? 'timed out' : (e as Error).message;
+            errors.push(`${url}: ${msg}`);
         }
     }
-    throw lastError || new Error('No data URL configured');
+    throw new Error(errors.join(' | ') || 'No data URL configured');
 }
 
 export async function loadMjoData(): Promise<MjoData | null> {
