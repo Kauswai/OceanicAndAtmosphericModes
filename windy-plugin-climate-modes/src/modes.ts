@@ -868,7 +868,7 @@ export const MJO_PHASE = (x: number, y: number): number => (Math.floor(((Math.at
 
 export function seriesFor(data: ModesData, mode: ModeDef, mjo: MjoData | null = null): ModeSeries {
     const overlays = (mode.officials || []).map((k, i) => officialLine(data, k, i)).filter((l): l is Line => !!l);
-    const base = { mode, overlays, models: [], latestWeek: null, latestCdas: null } as const;
+    const base = { mode, overlays, models: [] as ModeSeries['models'], latestWeek: null, latestCdas: null };
 
     if (mode.mjo) {
         if (!mjo) {

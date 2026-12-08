@@ -9,58 +9,114 @@
         {title}
     </div>
 
-    {#if loading}
+    {#if loading && !data}
         <div class="cm-msg">Loading climate indices…</div>
-    {:else if error}
+    {:else if error && !data}
         <div class="cm-msg cm-msg--error">
             Could not load the data.<br />
             <small>{error}</small>
+            <button class="linkbtn" on:click={() => load(false)}>Retry</button>
         </div>
     {/if}
 
     {#if data}
-        <div class="tabs">
-            <button class="tabs__btn" class:tabs__btn--on={tab === 'equatorial'} on:click={() => setTab('equatorial')}>
-                Equatorial modes
-            </button>
-            <button class="tabs__btn" class:tabs__btn--on={tab === 'oscillation'} on:click={() => setTab('oscillation')}>
-                Oscillations
+        <div class="status size-xs">
+            <span>Data built {data.generated.replace('T', ' ').replace('Z', '')} UTC · {sinceText}</span>
+            <button class="linkbtn" on:click={() => load(true)} disabled={loading} title="Check for newer data">
+                {loading ? 'Checking…' : 'Refresh'}
             </button>
         </div>
 
-        {#if tab === 'equatorial'}
-            <div class="cards">
-                {#each equatorial as s (s.mode.id)}
-                    {@const cur = s.latestWeek || s.latest}
-                    {@const ph = phaseOf(s.mode, cur ? cur.v : null)}
-                    <button
-                        class="card card--{ph}"
-                        class:card--sel={selectedId === s.mode.id}
-                        on:click={() => select(s.mode.id)}
-                        title="Show the {s.mode.short} graph"
-                    >
-                        <div class="card__name">{s.mode.short}</div>
-                        <div class="card__val">{fmt(cur ? cur.v : null)}<small>{s.mode.unit}</small></div>
-                        <div class="card__phase">
-                            {phaseLabel(s.mode, cur ? cur.v : null)}
-                            {#if strengthOf(s.mode, cur ? cur.v : null)}
-                                <span>({strengthOf(s.mode, cur ? cur.v : null)})</span>
-                            {/if}
-                        </div>
-                        <div class="card__sub">
-                            {#if s.latest}{formatMonth(s.latest.label)} {fmt(s.latest.v)}{/if}
-                            {#if trend(s)}<br />{trend(s)}{/if}
-                        </div>
-                    </button>
-                {/each}
-            </div>
+        <div class="tabs">
+            {#each TABS as t}
+                <button class="tabs__btn" class:tabs__btn--on={tab === t.id} on:click={() => setTab(t.id)}>{t.label}</button>
+            {/each}
+        </div>
 
+        {#if tab === 'enso'}
+            {@const roni = officialLatest(data, 'roni')}
+            {@const oni = officialLatest(data, 'oni')}
+            {@const icen = officialLatest(data, 'icen')}
+            {@const rel = byId.roni ? headline(byId.roni) : null}
+            {@const ph = phaseOf(MODE_BY_ID.roni, roni.v)}
+            <button class="hero hero--{ph}" class:hero--sel={selectedId === 'roni'} on:click={() => select('roni')}>
+                <div class="hero__main">
+                    <div class="size-xs muted">Official ENSO index · RONI {roni.when ? `(${seasonOf(roni.when)})` : ''}</div>
+                    <div class="hero__val">{fmt(roni.v)}<small>°C</small></div>
+                    <div>
+                        {phaseLabel(MODE_BY_ID.roni, roni.v)}
+                        {#if strengthOf(MODE_BY_ID.roni, roni.v)}<span class="muted">({strengthOf(MODE_BY_ID.roni, roni.v)})</span>{/if}
+                    </div>
+                </div>
+                <div class="hero__side size-xs">
+                    <div>ONI {oni.when ? `(${seasonOf(oni.when)})` : ''} <b>{fmt(oni.v)}</b></div>
+                    {#if rel}<div>Rel. Niño 3.4, {rel.source} <b>{fmt(rel.v)}</b></div>{/if}
+                    <div>ICEN (Peru) {icen.when ? formatMonth(icen.when) : ''} <b>{fmt(icen.v)}</b></div>
+                </div>
+            </button>
+
+            <table class="readings size-xs">
+                <thead>
+                    <tr>
+                        <th />
+                        <th title="NOAA OISST v2.1, mean of the last 7 days">OISST<br /><small>7-day</small></th>
+                        <th title="NCEP CDAS SST analysis, latest day (runs cooler than OISST)">CDAS<br /><small>latest</small></th>
+                        <th title="NOAA CPC weekly OISST">CPC<br /><small>week</small></th>
+                        <th title="NOAA CPC monthly OISST">CPC<br /><small>month</small></th>
+                        <th title="NOAA ERSSTv6 monthly (ONI / RONI basis)">ERSSTv6<br /><small>month</small></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {#each readings as r}
+                        <tr class:sel={selectedId === READING_MODE[r.key]} on:click={() => select(READING_MODE[r.key])}>
+                            <th>{r.name}</th>
+                            {#each [r.oisst, r.cdas, r.cpcWeek, r.cpcMonth, r.ersst] as c}
+                                <td
+                                    class="v v--{phaseOf(MODE_BY_ID[READING_MODE[r.key]], c.v)}"
+                                    title={c.when ? (c.when.length > 7 ? formatDay(c.when) : formatMonth(c.when)) : 'not available'}
+                                >
+                                    {fmt(c.v, 1)}
+                                </td>
+                            {/each}
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+            <div class="note size-xxs">
+                Dates: OISST to {lastDate(data.daily?.oisst?.dates)} · CDAS to {lastDate(data.daily?.cdas?.dates)} · CPC
+                week {lastDate(data.weekly?.abs?.dates)}. Anomalies vs 1991–2020. CDAS runs ~0.5 °C cooler than OISST in the
+                east Pacific. Click a row for its graph.
+            </div>
+        {:else}
+            {#each sections as sec}
+                {#if sec.title}<div class="section size-xs">{sec.title}</div>{/if}
+                <div class="grid">
+                    {#each sec.items as s (s.mode.id)}
+                        {@const h = headline(s)}
+                        {@const ph = phaseOf(s.mode, h.v)}
+                        <button
+                            class="osc osc--{ph}"
+                            class:osc--sel={selectedId === s.mode.id}
+                            class:osc--na={h.v === null}
+                            on:click={() => select(s.mode.id)}
+                            title="{s.mode.name}{h.label ? ` · ${h.source} ${h.label}` : ''}"
+                        >
+                            <div class="osc__name">{s.mode.short}</div>
+                            <div class="osc__val">{fmt(h.v, Math.abs(h.v || 0) >= 10 ? 0 : s.mode.id === 'pmm' ? 1 : 2)}</div>
+                            <div class="osc__trend">{trend(s) || ' '}</div>
+                        </button>
+                    {/each}
+                </div>
+            {/each}
+        {/if}
+
+        {#if tab !== 'atmos'}
             <div class="mapopts size-s">
                 <label><input type="checkbox" bind:checked={mapVisible} /> On map</label>
                 <select bind:value={mapSource} disabled={!mapVisible}>
-                    <option value="week" disabled={!data.daily}>Latest week (daily OISST)</option>
-                    <option value="month">Latest month (ERSSTv5)</option>
-                    <option value="forecast" disabled={!data.seasonal}>Forecast month (CFSv2 mean)</option>
+                    {#each MAP_SOURCES as ms}
+                        <option value={ms.id}>{ms.label}</option>
+                    {/each}
                 </select>
                 {#if mapSource === 'forecast' && data.seasonal}
                     <select bind:value={mapStep} disabled={!mapVisible}>
@@ -69,30 +125,15 @@
                         {/each}
                     </select>
                 {/if}
-                <label><input type="checkbox" bind:checked={allNino} disabled={!mapVisible} /> Niño 1+2 / 3 / 4</label>
                 <button class="linkbtn" on:click={showSstLayer} title="Switch Windy's layer to sea temperature">SST layer</button>
             </div>
-            {#if mapVisible && mapInfo}
-                <div class="mapinfo size-xs">Map: {mapInfo.when}. Click a label on the map to open its graph.</div>
+            {#if mapVisible}
+                <div class="layers size-xs">
+                    {#each MAP_LAYERS as l}
+                        <label><input type="checkbox" bind:checked={mapLayers[l.id]} /> {l.label}</label>
+                    {/each}
+                </div>
             {/if}
-        {:else}
-            <div class="grid">
-                {#each oscillations as s (s.mode.id)}
-                    {@const cur = s.latest}
-                    {@const ph = phaseOf(s.mode, cur ? cur.v : null)}
-                    <button
-                        class="osc osc--{ph}"
-                        class:osc--sel={selectedId === s.mode.id}
-                        class:osc--na={!cur}
-                        on:click={() => select(s.mode.id)}
-                        title={s.mode.name}
-                    >
-                        <div class="osc__name">{s.mode.short}</div>
-                        <div class="osc__val">{fmt(cur ? cur.v : null, s.mode.id === 'pmm' ? 1 : 2)}</div>
-                        <div class="osc__trend">{trend(s, true) || ' '}</div>
-                    </button>
-                {/each}
-            </div>
         {/if}
 
         <!-- graph of the selected mode -->
@@ -105,137 +146,134 @@
                         <div class="size-l">{m.name}</div>
                         <div class="size-xs muted">
                             {#if s.latest}
-                                Observed {m.freq === 'monthly' ? formatMonth(s.latest.label) : formatDay(s.latest.label)}:
+                                Latest {s.freq === 'monthly' ? formatMonth(s.latest.label) : formatDay(s.latest.label)}:
                                 <b>{fmt(s.latest.v)} {m.unit}</b> · {phaseLabel(m, s.latest.v)}
                             {/if}
-                            {#if s.latestWeek}
-                                · last 7 days {fmt(s.latestWeek.v)}
-                            {/if}
+                            {#if s.latestWeek} · OISST 7-day {fmt(s.latestWeek.v)}{/if}
+                            {#if s.latestCdas} · CDAS {formatDay(s.latestCdas.label)} {fmt(s.latestCdas.v)}{/if}
                         </div>
                     </div>
                     <button class="detail__close" on:click={() => (selectedId = null)} title="Close graph">×</button>
                 </div>
 
-                <div class="hist size-xs">
-                    History
-                    {#each historyChoices(m) as hc}
-                        <button
-                            class="chip"
-                            class:chip--on={historyFor(m) === hc.days}
-                            on:click={() => setHistory(m, hc.days)}>{hc.label}</button
-                        >
-                    {/each}
-                </div>
+                {#if m.mjo && !mjo}
+                    <div class="cm-msg size-s">MJO data could not be loaded from the MJO plugin's feed.</div>
+                {:else}
+                    <div class="hist size-xs">
+                        History
+                        {#each historyChoices(s) as hc}
+                            <button class="chip" class:chip--on={historyFor(s) === hc.days} on:click={() => setHistory(s, hc.days)}
+                                >{hc.label}</button
+                            >
+                        {/each}
+                    </div>
 
-                <Chart
-                    series={s}
-                    historyDays={historyFor(m)}
-                    {showMembers}
-                    {showSpread}
-                    {showMean}
-                    showModels={showModels && m.freq === 'monthly'}
-                    showOfficial={showOfficial && !!s.official}
-                    showDaily={showDaily && s.obsDaily.length > 0}
-                    markerTime={m.freq === 'daily' && syncTimeline ? timestamp : null}
-                    selectedStep={step}
-                    on:select={e => selectStep(e.detail)}
-                />
+                    <Chart
+                        series={s}
+                        historyDays={historyFor(s)}
+                        {showMembers}
+                        {showSpread}
+                        {showMean}
+                        showModels={showModels && s.freq === 'monthly'}
+                        showOfficial={showOfficial && s.overlays.length > 0}
+                        showDaily={showDaily && s.daily.length > 0}
+                        markerTime={s.freq === 'daily' && syncTimeline ? timestamp : null}
+                        selectedStep={step}
+                        on:select={e => selectStep(e.detail)}
+                    />
+                {/if}
 
                 {#if s.forecast && step !== null && s.forecast.labels[step]}
                     {@const fc = s.forecast}
                     {@const sh = memberShares(m, fc.members, step)}
                     <div class="probs">
                         <div class="probs__title size-xs">
-                            {m.freq === 'monthly' ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])}
-                            ({m.freq === 'monthly' ? `lead ${step}` : `day +${step}`}) · {fc.members.length}
+                            {s.freq === 'monthly' ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])}
+                            ({s.freq === 'monthly' ? `lead ${step}` : `day +${step}`}) · {fc.members.length}
                             {fc.model} members · mean <b>{fmt(fc.mean[step])}</b>
                         </div>
                         <div class="probs__bar">
-                            <div class="probs__neg" style:width="{sh.neg * 100}%">
-                                {#if sh.neg >= 0.12}{Math.round(sh.neg * 100)}%{/if}
-                            </div>
+                            <div class="probs__neg" style:width="{sh.neg * 100}%">{#if sh.neg >= 0.12}{Math.round(sh.neg * 100)}%{/if}</div>
                             <div class="probs__neu" style:width="{sh.neutral * 100}%">
                                 {#if sh.neutral >= 0.12}{Math.round(sh.neutral * 100)}%{/if}
                             </div>
-                            <div class="probs__pos" style:width="{sh.pos * 100}%">
-                                {#if sh.pos >= 0.12}{Math.round(sh.pos * 100)}%{/if}
-                            </div>
+                            <div class="probs__pos" style:width="{sh.pos * 100}%">{#if sh.pos >= 0.12}{Math.round(sh.pos * 100)}%{/if}</div>
                         </div>
                         <div class="probs__legend size-xxs">
                             <span class="n">{m.neg}</span><span>{m.neutral}</span><span class="p">{m.pos}</span>
                         </div>
                         <div class="steps">
                             <button class="day__btn" on:click={() => selectStep((step ?? 0) - 1)} disabled={step <= 0}>‹</button>
-                            <input
-                                type="range"
-                                min="0"
-                                max={fc.labels.length - 1}
-                                value={step}
-                                on:input={e => selectStep(+e.currentTarget.value)}
-                            />
-                            <button
-                                class="day__btn"
-                                on:click={() => selectStep((step ?? 0) + 1)}
-                                disabled={step >= fc.labels.length - 1}>›</button
+                            <input type="range" min="0" max={fc.labels.length - 1} value={step} on:input={e => selectStep(+e.currentTarget.value)} />
+                            <button class="day__btn" on:click={() => selectStep((step ?? 0) + 1)} disabled={step >= fc.labels.length - 1}
+                                >›</button
                             >
                         </div>
                     </div>
                 {/if}
 
                 <div class="opts size-s">
-                    <label><input type="checkbox" bind:checked={showMean} /> Ensemble mean</label>
-                    <label><input type="checkbox" bind:checked={showMembers} /> Members</label>
-                    <label><input type="checkbox" bind:checked={showSpread} /> 10–90 % spread</label>
-                    {#if m.freq === 'monthly'}
-                        <label><input type="checkbox" bind:checked={showModels} disabled={!s.models.length} /> NMME models</label>
+                    {#if s.forecast}
+                        <label><input type="checkbox" bind:checked={showMean} /> Ensemble mean</label>
+                        <label><input type="checkbox" bind:checked={showMembers} /> Members</label>
+                        <label><input type="checkbox" bind:checked={showSpread} /> 10–90 % spread</label>
                     {/if}
-                    {#if s.obsDaily.length}
-                        <label><input type="checkbox" bind:checked={showDaily} /> Daily OISST</label>
+                    {#if s.freq === 'monthly' && s.models.length}
+                        <label><input type="checkbox" bind:checked={showModels} /> NMME models</label>
                     {/if}
-                    {#if s.official}
-                        <label><input type="checkbox" bind:checked={showOfficial} /> {OFFICIAL_LABELS[m.official || ''] || 'Official'}</label>
+                    {#if s.daily.length}
+                        <label><input type="checkbox" bind:checked={showDaily} /> Daily OISST / CDAS</label>
                     {/if}
-                    {#if m.freq === 'daily'}
+                    {#if s.overlays.length}
+                        <label><input type="checkbox" bind:checked={showOfficial} /> Official / reference</label>
+                    {/if}
+                    {#if s.freq === 'daily'}
                         <label><input type="checkbox" bind:checked={syncTimeline} /> Windy timeline</label>
                     {/if}
                 </div>
 
                 <div class="legend size-xs">
-                    <span><i style:background="#fff" /> observed{m.freq === 'monthly' ? ' (monthly)' : ''}</span>
-                    {#if s.obsDaily.length && showDaily}<span><i style:background="#9ad7ff" /> daily</span>{/if}
-                    <span><i style:background="#ffd166" /> ensemble mean</span>
-                    <span><i style:background="#ff9f43" style:opacity="0.6" /> members / spread</span>
-                    {#if m.freq === 'monthly' && showModels}
+                    <span><i style:background="#fff" /> {s.freq === 'monthly' && !m.primaryOfficial ? 'ERSSTv6 monthly' : 'observed'}</span>
+                    {#if showDaily}
+                        {#each s.daily as ln}<span><i style:background={ln.color} /> {ln.name}</span>{/each}
+                    {/if}
+                    {#if s.forecast}
+                        <span><i style:background="#ffd166" /> ensemble mean</span>
+                        <span><i style:background="#ff9f43" style:opacity="0.6" /> members / spread</span>
+                    {/if}
+                    {#if showOfficial}
+                        {#each s.overlays as ln}<span><i class="dash" style:border-color={ln.color} /> {ln.name}</span>{/each}
+                    {/if}
+                    {#if s.freq === 'monthly' && showModels}
                         {#each s.models.filter(md => md.values.some(v => v !== null)) as md, i}
                             <span><i class="dash" style:border-color={MODEL_COLORS[i % MODEL_COLORS.length]} /> {md.name}</span>
                         {/each}
                     {/if}
-                    {#if m.freq === 'daily' && syncTimeline}<span><i style:background="#36e0ff" /> Windy time</span>{/if}
+                    {#if s.freq === 'daily' && syncTimeline}<span><i style:background="#36e0ff" /> Windy time</span>{/if}
                 </div>
+
+                {#if m.mjo}
+                    <button class="linkbtn" on:click={() => bcast.emit('rqstOpen', 'windy-plugin-mjo')}>Open the MJO plugin</button>
+                {/if}
 
                 <div class="desc size-xs">{m.description}</div>
 
                 <div class="foot size-xxs">
-                    Observed: {s.obsSource}{#if s.obsDaily.length}; daily: {data.daily?.source}{/if}.
+                    Observed: {s.obsSource}{#if s.daily.length}; daily: NOAA OISST v2.1 and NCEP CDAS SST{/if}.
                     {#if s.forecast}
-                        Forecast: {s.forecast.model}, {s.forecast.members.length} members, init
-                        {s.forecast.init.replace('T', ' ')} ({s.forecast.source}).
+                        Forecast: {s.forecast.model}, {s.forecast.members.length} members, init {s.forecast.init.replace('T', ' ')}
+                        ({s.forecast.source}).
                     {/if}
-                    {#if m.id === 'aam'}
-                        AAM computed from GEFS zonal wind on 12 levels; anomaly vs NCEP/NCAR R1 1991–2020.
-                    {/if}
-                    {#if validationNote(m.id)}{validationNote(m.id)}{/if}
-                    Click the chart to pick a forecast {m.freq === 'monthly' ? 'month' : 'day'}.
+                    {validationNote(m.id)}
+                    {#if s.forecast}Click the graph to pick a forecast {s.freq === 'monthly' ? 'month' : 'day'}.{/if}
                 </div>
             </div>
         {:else}
             <div class="hint size-s">
-                Click a {tab === 'equatorial' ? 'mode' : 'button'} to show its graph with the observed record and
-                the {tab === 'equatorial' ? 'CFSv2 seasonal' : 'GEFS / CFSv2'} ensemble forecast.
+                {tab === 'enso' ? 'Click the RONI card or a table row' : 'Click a mode'} to show its graph with the observed record,
+                official series and ensemble forecast.
             </div>
         {/if}
-
-        <div class="foot size-xxs">Data updated {data.generated.replace('T', ' ')}</div>
     {/if}
 
     <details class="settings size-xs">
@@ -246,6 +284,7 @@
             <button class="button size-xs" on:click={resetUrl}>Default</button>
         </div>
         {#if loadedFrom}<div class="muted">Loaded from {loadedFrom}</div>{/if}
+        {#if error && data}<div class="cm-msg--error">Last refresh failed: {error}</div>{/if}
     </details>
 </section>
 
@@ -255,18 +294,23 @@
     import { onDestroy, onMount } from 'svelte';
 
     import Chart from './Chart.svelte';
-    import { ModesMapLayer, mapValues } from './mapLayer';
+    import { MAP_SOURCES, ModesMapLayer } from './mapLayer';
     import {
+        MAP_LAYERS,
         MODES,
         MODE_BY_ID,
         dayTimestamp,
+        ensoReadings,
         fmt,
         formatDay,
         formatMonth,
         getDataUrl,
+        headline,
         isoDay,
+        loadMjoData,
         loadModesData,
         memberShares,
+        officialLatest,
         phaseLabel,
         phaseOf,
         seriesFor,
@@ -276,19 +320,36 @@
     import config from './pluginConfig';
 
     import type { MapSource } from './mapLayer';
-    import type { Group, ModeDef, ModeSeries, ModesData } from './modes';
+    import type { Group, MapLayerId, MjoData, ModeSeries, ModesData } from './modes';
 
     const { title } = config;
-    const OFFICIAL_LABELS: Record<string, string> = { oni: 'ONI', pdo: 'NCEI PDO', pmm: 'Official PMM' };
     const MODEL_COLORS = ['#c792ea', '#7fdbca', '#f78c6c', '#82aaff', '#c3e88d', '#ffcb6b', '#ff5370'];
+    const TABS: { id: Group; label: string }[] = [
+        { id: 'enso', label: 'ENSO' },
+        { id: 'ocean', label: 'Ocean modes' },
+        { id: 'atmos', label: 'Atmosphere' },
+    ];
+    const READING_MODE: Record<string, string> = {
+        nino12: 'nino12',
+        nino3: 'nino3',
+        nino34: 'nino34',
+        nino4: 'nino4',
+        rnino34: 'roni',
+    };
+    /** refresh while open, and on opening when older than this */
+    const REFRESH_MS = 15 * 60 * 1000;
+    const STALE_MS = 10 * 60 * 1000;
 
     let data: ModesData | null = null;
+    let mjo: MjoData | null = null;
     let loading = true;
     let error: string | null = null;
     let loadedFrom: string | null = null;
+    let loadedAt = 0;
+    let now = Date.now();
     let urlInput = getDataUrl();
 
-    let tab: Group = 'equatorial';
+    let tab: Group = 'enso';
     let selectedId: string | null = null;
     let step: number | null = null;
 
@@ -296,38 +357,65 @@
     let showSpread = true;
     let showMean = true;
     let showModels = true;
-    let showOfficial = false;
+    let showOfficial = true;
     let showDaily = true;
     let syncTimeline = true;
-    let history: Record<string, number> = { monthly: 365, daily: 60 };
+    let history: Record<string, number> = { monthly: 365, daily: 90 };
 
     let mapVisible = true;
     let mapSource: MapSource = 'week';
     let mapStep = 1;
-    let allNino = false;
+    let mapLayers: Record<MapLayerId, boolean> = { enso: true, tropical: true, coastal: true, dipoles: false };
 
     let timestamp: number = store.get('timestamp');
     let layer: ModesMapLayer | null = null;
     let timestampListener: number | null = null;
+    let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
-    $: all = data ? MODES.map(m => seriesFor(data!, m)) : [];
-    $: equatorial = all.filter(s => s.mode.group === 'equatorial');
-    $: oscillations = all.filter(s => s.mode.group === 'oscillation');
-    $: selected = all.find(s => s.mode.id === selectedId) || null;
-    $: mapInfo = data ? mapValues(data, mapSource, mapStep) : null;
+    $: all = data ? MODES.map(m => seriesFor(data!, m, mjo)) : [];
+    $: byId = Object.fromEntries(all.map(s => [s.mode.id, s])) as Record<string, ModeSeries>;
+    $: selected = (selectedId && byId[selectedId]) || null;
+    $: readings = data ? ensoReadings(data) : [];
+    $: sections = groupSections(all, tab);
+    $: sinceText = loadedAt ? `checked ${Math.max(0, Math.round((now - loadedAt) / 60000))} min ago` : '';
 
     $: if (layer) {
         layer.render(data, {
-            visible: mapVisible,
-            allNino,
+            visible: mapVisible && tab !== 'atmos',
+            layers: mapLayers,
             selected: selectedId,
             source: mapSource,
             step: mapStep,
         });
     }
 
-    function historyChoices(m: ModeDef) {
-        return m.freq === 'monthly'
+    function groupSections(list: ModeSeries[], g: Group) {
+        const items = list.filter(s => s.mode.group === g);
+        const out: { title: string; items: ModeSeries[] }[] = [];
+        for (const s of items) {
+            const t = s.mode.section || '';
+            let sec = out.find(x => x.title === t);
+            if (!sec) {
+                sec = { title: t, items: [] };
+                out.push(sec);
+            }
+            sec.items.push(s);
+        }
+        return out;
+    }
+
+    const lastDate = (dates: string[] | undefined) => (dates && dates.length ? formatDay(dates[dates.length - 1]) : '–');
+
+    /** "2026-10" (centre month of a 3-month season) -> "SON 2026" */
+    function seasonOf(ym: string): string {
+        const m = +ym.slice(5, 7);
+        const letters = 'JFMAMJJASOND';
+        const s = [m - 2, m - 1, m].map(k => letters[(k + 12) % 12]).join('');
+        return `${s} ${ym.slice(0, 4)}`;
+    }
+
+    function historyChoices(s: ModeSeries) {
+        return s.freq === 'monthly'
             ? [
                   { label: '1 yr', days: 365 },
                   { label: '2 yr', days: 730 },
@@ -335,33 +423,33 @@
               ]
             : [
                   { label: '30 d', days: 30 },
-                  { label: '60 d', days: 60 },
-                  { label: '120 d', days: 118 },
+                  { label: '90 d', days: 90 },
+                  { label: '180 d', days: 178 },
               ];
     }
 
-    const historyFor = (m: ModeDef) => history[m.freq];
+    const historyFor = (s: ModeSeries) => history[s.freq];
 
-    function setHistory(m: ModeDef, days: number) {
-        history = { ...history, [m.freq]: days };
+    function setHistory(s: ModeSeries, days: number) {
+        history = { ...history, [s.freq]: days };
     }
 
-    /** "→ +1.2 by Dec" style outlook from the ensemble mean */
-    function trend(s: ModeSeries, short = false): string {
+    /** "→ +1.2 Mar" style outlook from the ensemble mean */
+    function trend(s: ModeSeries): string {
         const fc = s.forecast;
         if (!fc || !fc.mean.length) {
             return '';
         }
-        const k = s.mode.freq === 'monthly' ? Math.min(3, fc.mean.length - 1) : Math.min(7, fc.mean.length - 1);
+        const k = s.freq === 'monthly' ? Math.min(3, fc.mean.length - 1) : Math.min(7, fc.mean.length - 1);
         const v = fc.mean[k];
         if (v === null) {
             return '';
         }
         const when =
-            s.mode.freq === 'monthly'
+            s.freq === 'monthly'
                 ? new Date(`${fc.labels[k]}-15T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })
                 : `d+${k}`;
-        return short ? `→ ${fmt(v, s.mode.id === 'pmm' ? 1 : 1)} ${when}` : `Forecast ${when}: ${fmt(v)}`;
+        return `→ ${fmt(v, Math.abs(v) >= 10 ? 0 : 1)} ${when}`;
     }
 
     function validationNote(id: string): string {
@@ -370,13 +458,15 @@
             return '';
         }
         const note: Record<string, string> = {
-            enso: v.nino34_vs_oni ? `Monthly Niño 3.4 vs CPC ONI 1982–2025: r = ${v.nino34_vs_oni}.` : '',
+            roni: v.rnino34_vs_roni ? `Computed relative Niño 3.4 vs CPC RONI 1982–2025: r = ${v.rnino34_vs_roni}.` : '',
+            nino34: v.nino34_vs_oni ? `Monthly Niño 3.4 vs CPC ONI 1982–2025: r = ${v.nino34_vs_oni}.` : '',
             iod: v.dmi_vs_hadisst ? `DMI vs HadISST DMI 1982–2025: r = ${v.dmi_vs_hadisst}.` : '',
             pdo: v.pdo_vs_ncei ? `PDO vs NCEI PDO 1950–2026: r = ${v.pdo_vs_ncei}.` : '',
-            pmm: v.pmm_vs_vimont ? `PMM vs Chiang & Vimont index 1950–2026: r = ${v.pmm_vs_vimont}.` : '',
+            pmm: v.pmm_vs_vimont ? `PMM vs Chiang & Vimont 1950–2026: r = ${v.pmm_vs_vimont}.` : '',
+            ipo: v.tpi_vs_psl ? `TPI vs NOAA PSL 1950–2025: r = ${v.tpi_vs_psl}.` : '',
             amo: v.amo_vs_psl ? `vs PSL (Enfield) AMO 1950–2023: r = ${v.amo_vs_psl}.` : '',
         };
-        return note[id] ? `${note[id]} ` : '';
+        return note[id] || '';
     }
 
     function setTab(t: Group) {
@@ -392,13 +482,11 @@
             return;
         }
         selectedId = id;
-        const mode = MODE_BY_ID[id];
-        tab = mode.group;
-        // default step: 3 months / 7 days ahead
-        const s = all.find(x => x.mode.id === id);
+        tab = MODE_BY_ID[id].group;
+        const s = byId[id];
         const n = s?.forecast?.labels.length || 0;
-        step = n ? Math.min(mode.freq === 'monthly' ? 3 : 7, n - 1) : null;
-        if (mode.freq === 'daily' && syncTimeline && s?.forecast) {
+        step = n ? Math.min(s.freq === 'monthly' ? 3 : 7, n - 1) : null;
+        if (s?.freq === 'daily' && syncTimeline && s.forecast) {
             // follow Windy's timeline only when it has been moved past today
             const i = s.forecast.labels.indexOf(isoDay(timestamp));
             if (i > 0) {
@@ -413,8 +501,8 @@
             return;
         }
         step = Math.max(0, Math.min(s.forecast.labels.length - 1, i));
-        if (s.mode.freq === 'monthly') {
-            if (s.mode.group === 'equatorial') {
+        if (s.freq === 'monthly') {
+            if (s.mode.map) {
                 mapSource = 'forecast';
                 mapStep = step;
             }
@@ -429,7 +517,7 @@
     function onTimestamp(ts: number) {
         timestamp = ts;
         const s = selected;
-        if (!syncTimeline || !s || s.mode.freq !== 'daily' || !s.forecast) {
+        if (!syncTimeline || !s || s.freq !== 'daily' || !s.forecast) {
             return;
         }
         const i = s.forecast.labels.indexOf(isoDay(ts));
@@ -446,20 +534,27 @@
         }
     }
 
-    async function load() {
+    /** quiet: keep showing the current data while checking for newer data */
+    async function load(quiet = false) {
         loading = true;
-        error = null;
+        if (!quiet) {
+            error = null;
+        }
         try {
-            const res = await loadModesData();
+            const [res, mjoData] = await Promise.all([loadModesData(), loadMjoData()]);
             data = res.data;
+            mjo = mjoData || mjo;
             loadedFrom = res.url;
-            if (!data.daily && mapSource === 'week') {
+            loadedAt = Date.now();
+            error = null;
+            if (!data.daily?.oisst && mapSource === 'week') {
                 mapSource = 'month';
             }
         } catch (e) {
             error = (e as Error).message;
         } finally {
             loading = false;
+            now = Date.now();
         }
     }
 
@@ -474,14 +569,14 @@
         load();
     }
 
-    /** Opening the plugin with a mode, e.g. from another plugin: { mode: 'enso' } */
+    /** Opening the plugin, optionally with a mode: { mode: 'roni' } */
     export const onopen = (params: unknown) => {
         const id = (params as { mode?: string } | undefined)?.mode;
         if (id && MODE_BY_ID[id] && data) {
             select(id);
         }
-        if (!data && !loading) {
-            load();
+        if (!loading && (!data || Date.now() - loadedAt > STALE_MS)) {
+            load(!!data);
         }
     };
 
@@ -492,12 +587,21 @@
             }
         });
         timestampListener = store.on('timestamp', onTimestamp);
+        refreshTimer = setInterval(() => {
+            now = Date.now();
+            if (!loading && Date.now() - loadedAt > REFRESH_MS) {
+                load(true);
+            }
+        }, 60000);
         load();
     });
 
     onDestroy(() => {
         if (timestampListener !== null) {
             store.off(timestampListener);
+        }
+        if (refreshTimer) {
+            clearInterval(refreshTimer);
         }
         layer?.destroy();
         layer = null;
@@ -522,11 +626,19 @@
             color: #ff8a80;
             small {
                 display: block;
-                margin-top: 4px;
+                margin: 4px 0;
                 opacity: 0.8;
                 word-break: break-all;
             }
         }
+    }
+    .status {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 8px;
+        opacity: 0.75;
     }
     .tabs {
         display: flex;
@@ -547,46 +659,36 @@
             }
         }
     }
-    .cards {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 6px;
-    }
-    .card {
-        padding: 8px 6px;
+    .hero {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        width: 100%;
+        padding: 8px 10px;
         border: 1px solid rgba(255, 255, 255, 0.2);
-        border-top: 3px solid #9aa3ad;
+        border-left: 4px solid #9aa3ad;
         border-radius: 4px;
         background: rgba(255, 255, 255, 0.04);
         color: inherit;
         text-align: left;
         cursor: pointer;
-        &:hover {
-            background: rgba(255, 255, 255, 0.1);
-        }
         &--pos {
-            border-top-color: @pos;
+            border-left-color: @pos;
         }
         &--neg {
-            border-top-color: @neg;
+            border-left-color: @neg;
         }
         &--sel {
-            background: rgba(255, 255, 255, 0.14);
-            border-color: rgba(255, 255, 255, 0.7);
-        }
-        &__name {
-            font-size: 11px;
-            opacity: 0.75;
+            background: rgba(255, 255, 255, 0.12);
         }
         &__val {
-            font-size: 20px;
+            font-size: 26px;
             font-weight: bold;
-            line-height: 1.2;
+            line-height: 1.15;
             small {
-                font-size: 11px;
+                font-size: 12px;
                 font-weight: normal;
                 margin-left: 2px;
-                opacity: 0.7;
             }
         }
         &--pos &__val {
@@ -595,46 +697,57 @@
         &--neg &__val {
             color: #7fbfff;
         }
-        &__phase {
-            font-size: 11px;
-            line-height: 1.3;
-            span {
-                opacity: 0.7;
+        &__side {
+            text-align: right;
+            line-height: 1.7;
+        }
+    }
+    .readings {
+        width: 100%;
+        margin: 8px 0 4px;
+        border-collapse: collapse;
+        th,
+        td {
+            padding: 3px 4px;
+            text-align: right;
+        }
+        thead th {
+            font-weight: normal;
+            opacity: 0.7;
+            line-height: 1.1;
+        }
+        tbody th {
+            text-align: left;
+            font-weight: normal;
+        }
+        tbody tr {
+            cursor: pointer;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            &:hover,
+            &.sel {
+                background: rgba(255, 255, 255, 0.08);
             }
         }
-        &__sub {
-            margin-top: 3px;
-            font-size: 10px;
-            opacity: 0.6;
-            line-height: 1.35;
+        .v {
+            font-weight: bold;
+            &--pos {
+                color: #ff8a70;
+            }
+            &--neg {
+                color: #7fbfff;
+            }
         }
     }
-    .mapopts {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px 10px;
-        margin: 8px 0 2px;
-        label {
-            cursor: pointer;
-            white-space: nowrap;
-        }
-        select {
-            max-width: 210px;
-        }
+    .note {
+        opacity: 0.55;
+        line-height: 1.45;
+        margin-bottom: 4px;
     }
-    .mapinfo {
-        opacity: 0.6;
-        margin-bottom: 6px;
-    }
-    .linkbtn {
-        padding: 2px 8px;
-        border: 1px solid rgba(255, 255, 255, 0.3);
-        border-radius: 10px;
-        background: transparent;
-        color: inherit;
-        font-size: 11px;
-        cursor: pointer;
+    .section {
+        margin: 8px 0 4px;
+        opacity: 0.7;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
     }
     .grid {
         display: grid;
@@ -668,7 +781,10 @@
         }
         &__name {
             font-weight: bold;
-            font-size: 13px;
+            font-size: 12px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         &__val {
             font-size: 15px;
@@ -685,6 +801,40 @@
             opacity: 0.65;
             white-space: nowrap;
         }
+    }
+    .mapopts {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+        margin: 10px 0 2px;
+        label {
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        select {
+            max-width: 200px;
+        }
+    }
+    .layers {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 12px;
+        margin-bottom: 4px;
+        opacity: 0.85;
+        label {
+            cursor: pointer;
+            white-space: nowrap;
+        }
+    }
+    .linkbtn {
+        padding: 2px 8px;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 10px;
+        background: transparent;
+        color: inherit;
+        font-size: 11px;
+        cursor: pointer;
     }
     .hint {
         margin: 12px 0;
@@ -866,7 +1016,7 @@
         position: relative;
         left: 50%;
         transform: translateX(-50%);
-        padding: 3px 8px;
+        padding: 2px 7px;
         border-radius: 4px;
         border: 1px solid;
         background: rgba(12, 16, 22, 0.85);
@@ -898,12 +1048,17 @@
         left: 50%;
         transform: translateX(-50%);
         padding: 0 5px;
+        border: 1px solid;
         border-radius: 3px;
-        background: rgba(0, 0, 0, 0.55);
+        background: rgba(0, 0, 0, 0.6);
         color: #fff;
         font-size: 10px;
         line-height: 16px;
         white-space: nowrap;
         text-shadow: none;
+        cursor: pointer;
+    }
+    :global(.cm-tag--sel) {
+        box-shadow: 0 0 0 2px #fff;
     }
 </style>

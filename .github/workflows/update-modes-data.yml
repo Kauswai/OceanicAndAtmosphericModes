@@ -6,10 +6,10 @@ name: update-modes-data
 
 on:
     schedule:
-        # GEFS 00Z reaches +384 h on AWS around 06:00 UTC
-        - cron: '10 7 * * *'
+        # every 6 hours: OISST / CDAS daily SST, GEFS cycles (00Z reaches +384 h ~06:00 UTC)
+        - cron: '10 1,7,13,19 * * *'
         # CPC updates its AO/NAO/PNA/AAO GEFS forecasts around 14:00 UTC
-        - cron: '30 14 * * *'
+        - cron: '40 14 * * *'
     workflow_dispatch:
     # plugin code changed: rebuild plugin.js, keep the current data
     push:
@@ -31,8 +31,8 @@ concurrency:
 
 jobs:
     build:
-        runs-on: ubuntu-latest
-        timeout-minutes: 60
+        runs-on: ubuntu-24.04
+        timeout-minutes: 90
         defaults:
             run:
                 working-directory: windy-plugin-climate-modes
@@ -49,7 +49,7 @@ jobs:
             - if: github.event_name != 'push'
               run: pip install -r pipeline/requirements.txt
 
-            # ERSSTv5 / NMME files and per-file GEFS AAM values are cached between runs
+            # ERSST / NMME files, daily SST box values and per-file GEFS values are cached between runs
             - uses: actions/cache@v6
               if: github.event_name != 'push'
               with:
@@ -98,7 +98,7 @@ jobs:
 
     deploy:
         needs: build
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         environment:
             name: github-pages
             url: ${{ steps.deployment.outputs.page_url }}

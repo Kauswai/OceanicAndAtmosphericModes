@@ -99,6 +99,9 @@ class Climatology:
 # readers
 # --------------------------------------------------------------------------------------
 
+_decode_lock = threading.Lock()  # ecCodes and HDF5 decoding are not thread-safe
+
+
 def oisst_url(day: dt.date, prelim: bool) -> str:
     tail = '_preliminary' if prelim else ''
     return f'{OISST}/{day:%Y%m}/oisst-avhrr-v02r01.{day:%Y%m%d}{tail}.nc'
@@ -113,13 +116,13 @@ def read_oisst(day: dt.date) -> tuple[np.ndarray, bool] | None:
             buf = http_get(oisst_url(day, prelim), timeout=120, tries=3).content
         except Exception:
             continue
-        with netCDF4.Dataset('oisst.nc', memory=buf) as ds:
-            sst = np.asarray(ds['sst'][0, 0].filled(np.nan), dtype=np.float64)
+        with _decode_lock:  # HDF5 is not thread-safe
+            with netCDF4.Dataset('oisst.nc', memory=buf) as ds:
+                sst = np.asarray(ds['sst'][0, 0].filled(np.nan), dtype=np.float64)
         return sst, prelim
     return None
 
 
-_grib_lock = threading.Lock()
 
 
 def read_cdas(day: dt.date) -> np.ndarray | None:
@@ -132,7 +135,7 @@ def read_cdas(day: dt.date) -> np.ndarray | None:
             buf = http_get(url, timeout=120, tries=2).content
         except Exception:
             continue
-        with _grib_lock:
+        with _decode_lock:
             gid = eccodes.codes_new_from_message(buf)
             try:
                 vals = eccodes.codes_get_values(gid).reshape(720, 1440)
@@ -194,9 +197,17 @@ def build(cache: Path | None, days: int = 180, workers: int = 16) -> dict:
         if field is not None:
             store.data['cdas'][key] = clim.anomalies(field, day)
 
+    def guarded(job):
+        def run(day):
+            try:
+                job(day)
+            except Exception as e:  # one bad file must not stop the rest
+                log(f'daily {job.__name__} {day}: {e.__class__.__name__}: {e}')
+        return run
+
     with ThreadPoolExecutor(workers) as pool:
-        list(pool.map(oisst_job, wanted))
-        list(pool.map(cdas_job, wanted))
+        list(pool.map(guarded(oisst_job), wanted))
+        list(pool.map(guarded(cdas_job), wanted))
     # drop days that left the window
     first = wanted[0].isoformat()
     for src in store.data.values():

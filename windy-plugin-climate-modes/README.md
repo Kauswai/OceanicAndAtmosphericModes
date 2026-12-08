@@ -3,35 +3,27 @@
 A [Windy.com](https://www.windy.com) plugin with the state and ensemble forecasts of the
 main climate modes. A companion to the [MJO plugin](https://github.com/Kauswai/MJO).
 
-## What it shows
+## What it shows (v2)
 
-**Equatorial modes** (on the main map and in the panel)
+Three tabs; click any card, table row or map label for its graph (observed record, official
+series, daily OISST / CDAS lines, CFSv2 or GEFS ensemble members, spread and mean, NMME models).
 
-| Mode | Index | Phase threshold |
-| --- | --- | --- |
-| ENSO | Niño 3.4 SST anomaly, 5°S–5°N 170°W–120°W (Niño 1+2 / 3 / 4 optional on the map) | ±0.5 °C (±1 moderate, ±1.5 strong, ±2 very strong) |
-| Indian Ocean Dipole | DMI = 10°S–10°N 50–70°E minus 10°S–0° 90–110°E | ±0.4 °C |
-| Atlantic Niño | ATL3, 3°S–3°N 20°W–0° | ±0.5 °C |
+**ENSO** – official RONI and ONI (NOAA CPC, ERSSTv6), Peru's ICEN (computed), and a readings
+table of Niño 1+2 / 3 / 3.4 / 4 and relative Niño 3.4 from five sources: OISST (7-day mean),
+CDAS SST (latest day, runs cooler than OISST), CPC weekly OISST, CPC monthly OISST and ERSSTv6.
 
-On the map each box is filled with its SST anomaly and labelled with the index and phase.
-The map can show the **latest week** (daily OISST), the **latest month** (ERSSTv5) or any
-**CFSv2 forecast month** (ensemble mean + share of members in each phase). Click a label
-on the map to open that mode's graph. A button switches Windy's layer to sea temperature.
+**Ocean modes** – Indian Ocean: IOD, IOBM, Ningaloo Niño, SIOD · Atlantic: Atlantic Niño, AMM,
+Benguela Niño, Dakar Niño, SASD, AMO · Pacific: PDO, IPO (TPI), NPGO, PMM, SPMM region,
+California Niño, Chile Niño. Daily OISST / CDAS, monthly ERSSTv6, CFSv2 9-month forecast;
+official series overlaid where published (NCEI PDO, PSL TPI, Vimont PMM / AMM, NPGO).
 
-**Oscillations** (panel only)
+**Atmosphere** – AO, NAO, PNA, SAM (CPC daily + GEFS), SOI and equatorial SOI (CPC), QBO
+(GEFS 50 hPa daily + CPC 50 / 30 hPa monthly), stratospheric polar vortex (10 hPa 60°N, GEFS),
+AAM (GEFS), MJO amplitude (from the MJO plugin's feed).
 
-| Index | Observed | Ensemble forecast |
-| --- | --- | --- |
-| AO, NAO, PNA, SAM (AAO) | NOAA CPC daily indices | NOAA CPC GEFS 31 members, 0–15 days |
-| AAM (global relative angular momentum) | GEFS control analyses | GEFS 31 members, 0–16 days |
-| PDO, AMO, PMM | ERSSTv5 monthly | NCEP CFSv2 32 members, 9 months (+ NMME model means) |
-
-**Graphs** (click a card / button): observed record (red / blue fill above / below zero),
-every ensemble member, the 10–90 % spread, the ensemble mean, NMME model means and the
-official series (ONI, NCEI PDO) for comparison. Hover for values and member probabilities,
-click a forecast step to select it: the bar under the graph shows the share of members in
-each phase. For daily indices the selected day moves Windy's timeline (and the timeline
-is drawn as a cyan line); for the equatorial modes it shows that month on the map.
+**Map** – regional boxes coloured by SST anomaly (ENSO regions, IOD & Atlantic Niño, coastal
+Niños, subtropical dipoles), from OISST 7-day, CDAS latest, ERSSTv6 month or a CFSv2 forecast
+month. Data refreshes every 6 hours; the plugin re-checks every 15 minutes while open.
 
 ## How it works
 

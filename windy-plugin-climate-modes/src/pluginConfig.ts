@@ -2,12 +2,13 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
     name: 'windy-plugin-climate-modes',
-    version: '1.0.0',
+    version: '2.0.0',
     icon: '🌊',
     title: 'Climate modes & oscillations',
     description:
-        'ENSO, Indian Ocean Dipole and Atlantic Niño on the map, plus AO, NAO, PNA, SAM, AAM, ' +
-        'PDO, AMO and PMM graphs with GEFS / CFSv2 ensemble forecasts.',
+        'ENSO (RONI, ONI, OISST / CDAS / CPC Niño readings), IOD, Atlantic and coastal Niños on the map, ' +
+        'plus ~30 ocean and atmosphere modes (PDO, IPO, AMO, PMM, AMM, SIOD, AO, NAO, SAM, SOI, QBO, ' +
+        'polar vortex, AAM, MJO) with GEFS / CFSv2 ensemble forecasts.',
     author: 'Kauswai',
     repository: 'https://github.com/Kauswai/OceanicAndAtmosphericModes',
     desktopUI: 'rhpane',
