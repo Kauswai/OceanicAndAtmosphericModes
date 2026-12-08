@@ -1125,9 +1125,17 @@ export function officialLatest(data: ModesData, key: string): Reading {
 // Loading
 // ----------------------------------------------------------------------------------------
 
+/** Addresses saved by earlier versions that no longer exist (repo renamed, dev ports moved) */
+const STALE_DATA_URLS = [/github\.io\/ClimateModes\//i, /localhost:9999\/modes\.json/];
+
 export function getDataUrl(): string {
     try {
-        return localStorage.getItem(DATA_URL_STORAGE_KEY) || DEFAULT_DATA_URL;
+        const saved = localStorage.getItem(DATA_URL_STORAGE_KEY);
+        if (saved && STALE_DATA_URLS.some(re => re.test(saved))) {
+            localStorage.removeItem(DATA_URL_STORAGE_KEY);
+            return DEFAULT_DATA_URL;
+        }
+        return saved || DEFAULT_DATA_URL;
     } catch {
         return DEFAULT_DATA_URL;
     }
