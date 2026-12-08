@@ -1,7 +1,7 @@
 <div class="plugin__mobile-header">
     {title}
 </div>
-<section class="plugin__content cm">
+<section class="plugin__content cm" bind:this={sectionEl}>
     <div
         class="plugin__title plugin__title--chevron-back"
         on:click={() => bcast.emit('rqstOpen', 'menu')}
@@ -371,6 +371,23 @@
     let layer: ModesMapLayer | null = null;
     let timestampListener: number | null = null;
     let refreshTimer: ReturnType<typeof setInterval> | null = null;
+    let sectionEl: HTMLElement;
+
+    /**
+     * Windy's desktop pane can extend below the visible window, which makes the end of the
+     * panel unreachable. Keep this scroll container ending at the visible bottom instead.
+     */
+    function fitToViewport() {
+        if (!sectionEl) {
+            return;
+        }
+        const top = sectionEl.getBoundingClientRect().top;
+        const h = Math.round(window.innerHeight - Math.max(0, top));
+        if (h > 200) {
+            sectionEl.style.bottom = 'auto';
+            sectionEl.style.height = `${h}px`;
+        }
+    }
 
     $: all = data ? MODES.map(m => seriesFor(data!, m, mjo)) : [];
     $: byId = Object.fromEntries(all.map(s => [s.mode.id, s])) as Record<string, ModeSeries>;
@@ -571,6 +588,7 @@
 
     /** Opening the plugin, optionally with a mode: { mode: 'roni' } */
     export const onopen = (params: unknown) => {
+        setTimeout(fitToViewport, 600);
         const id = (params as { mode?: string } | undefined)?.mode;
         if (id && MODE_BY_ID[id] && data) {
             select(id);
@@ -587,6 +605,9 @@
             }
         });
         timestampListener = store.on('timestamp', onTimestamp);
+        window.addEventListener('resize', fitToViewport);
+        // the pane slides in: measure again once it has settled
+        [0, 300, 800, 2000].forEach(ms => setTimeout(fitToViewport, ms));
         refreshTimer = setInterval(() => {
             now = Date.now();
             if (!loading && Date.now() - loadedAt > REFRESH_MS) {
@@ -603,6 +624,7 @@
         if (refreshTimer) {
             clearInterval(refreshTimer);
         }
+        window.removeEventListener('resize', fitToViewport);
         layer?.destroy();
         layer = null;
     });
