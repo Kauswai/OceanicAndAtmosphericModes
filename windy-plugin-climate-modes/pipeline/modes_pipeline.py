@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """
-Climate modes & oscillations pipeline for windy-plugin-climate-modes -> modes.json
+Climate modes & oscillations pipeline for windy-plugin-climate-modes -> modes.json (v2)
 
-Equatorial modes (shown on the map and in the panel)
-  ENSO (Nino 3.4, plus Nino 1+2 / 3 / 4), IOD (DMI and its two poles), Atlantic Nino (ATL3)
-    daily     NOAA OISST v2.1 anomalies (1991-2020), last ~150 days
-    monthly   NOAA ERSSTv5 anomalies (1991-2020), last 60 months
-    forecast  NCEP CFSv2 ensemble (NMME real-time anomalies, 9 months) + NMME model means
+SST modes (ENSO regions, IOD, IOBM, Atlantic Nino, AMM, Benguela, Dakar, Ningaloo, SIOD,
+SASD, California / Chile coastal, SPMM, IPO, AMO, PDO, PMM; see sst_indices.py)
+  daily     NOAA OISST v2.1 and NCEP CDAS SST, anomalies vs OISST 1991-2020 (daily_sst.py)
+  weekly    NOAA CPC weekly OISST Nino indices, absolute and relative
+  monthly   NOAA ERSSTv6 anomalies (1991-2020) + official series (official.py)
+  forecast  NCEP CFSv2 ensemble (NMME real-time anomalies, 9 months) + NMME model means
 
-Oscillations (panel only)
+Atmosphere
   AO, NAO, PNA, SAM  NOAA CPC daily indices + CPC's GEFS 31-member 0-15 day forecasts
-  AAM                global relative AAM from GEFS analyses / 31-member forecast (aam.py)
-  AMO, PDO, PMM      ERSSTv5 monthly + CFSv2 ensemble (sst_indices.py, patterns.json)
+  AAM, QBO (50 hPa), polar vortex (10 hPa 60N)  GEFS analyses / 31-member forecast (aam.py)
+  SOI, equatorial SOI, QBO 30/50 hPa, NPGO      official monthly series
 
 Usage:  python pipeline/modes_pipeline.py --out public/modes.json [--cache .cache]
 """
@@ -19,23 +20,23 @@ from __future__ import annotations
 
 import argparse
 import csv
-import datetime as dt
 import io
 import json
 import math
 import re
+import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 import aam
-from common import download, http_get, log, month_add, opendap_ascii, opendap_size, rnd, utcnow, ym_str
+import daily_sst
+import official
+from common import download, http_get, log, rnd, utcnow, ym_str
 from ersst import anomalies, climatology, load_ersst, ocean_mask
-from sst_indices import compute_indices, load_patterns
+from sst_indices import SST_KEYS, compute_indices, load_patterns
 
-PSL = 'https://psl.noaa.gov/thredds/dodsC/Datasets'
-OISST = PSL + '/noaa.oisst.v2.highres/sst.day.anom.{year}.nc'
 NMME = 'https://ftp.cpc.ncep.noaa.gov/NMME/realtime_anom'
 NMME_MEMBERS_MODEL = 'CFSv2'
 NMME_MEAN_MODELS = ['NMME', 'CanESM5', 'GEM5.2_NEMO', 'NASA_GEOS5v2', 'NCAR_CESM1', 'NCAR_CCSM4', 'GFDL_SPEAR']
@@ -47,25 +48,11 @@ TELE = {
     'pna': ('norm.daily.pna.cdas.z500.19500101_current.csv', 'norm.daily.pna.gefs.z500.120days.csv', 'pna'),
     'sam': ('norm.daily.aao.cdas.z700.19790101_current.csv', 'norm.daily.aao.gefs.z700.120days.csv', 'aao'),
 }
-ONI_URL = 'https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt'
-PDO_URL = 'https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/index/ersst.v5.pdo.dat'
-PMM_URL = 'https://www.aos.wisc.edu/dvimont/MModes/RealTime/PMM.txt'
 
-DAILY_DAYS = 150
-MONTHLY_MONTHS = 60
-TELE_DAYS = 120
-
-# (south, north, west, east) boxes on the OISST 0.25 degree grid
-OISST_BOXES = {
-    'nino34': (-5, 5, 190, 240),
-    'nino3': (-5, 5, 210, 270),
-    'nino4': (-5, 5, 160, 210),
-    'nino12': (-10, 0, 270, 280),
-    'iod_w': (-10, 10, 50, 70),
-    'iod_e': (-10, 0, 90, 110),
-    'atl3': (-3, 3, 340, 360),
-}
-SST_KEYS = ['nino34', 'nino3', 'nino4', 'nino12', 'dmi', 'iod_w', 'iod_e', 'atl3', 'amo', 'pdo', 'pmm']
+DAILY_DAYS = 180
+MONTHLY_MONTHS = 72
+TELE_DAYS = 180
+OFFICIAL_MONTHS = 72
 
 
 def rlist(values, nd: int = 2) -> list:
@@ -73,58 +60,7 @@ def rlist(values, nd: int = 2) -> list:
 
 
 # --------------------------------------------------------------------------------------
-# OISST daily box means
-# --------------------------------------------------------------------------------------
-
-def oisst_daily(days: int) -> dict:
-    end_guess = utcnow().date()
-    start = end_guess - dt.timedelta(days=days + 10)
-    series: dict[str, dict[dt.date, float]] = {k: {} for k in OISST_BOXES}
-    for year in range(start.year, end_guess.year + 1):
-        url = OISST.format(year=year)
-        try:
-            n = opendap_size(url, 'time')
-        except Exception as e:
-            log(f'OISST {year}: {e}')
-            continue
-        jan1 = dt.date(year, 1, 1)
-        t0 = max(0, (start - jan1).days)
-        t1 = n - 1
-        if t0 > t1:
-            continue
-        log(f'OISST {year}: days {t0}..{t1}')
-
-        def box(key: str, url=url, t0=t0, t1=t1):
-            s, nn, w, e = OISST_BOXES[key]
-            i0 = math.ceil((s + 89.875) / 0.25)
-            i1 = math.floor((nn + 89.875) / 0.25)
-            j0 = math.ceil((w - 0.125) / 0.25)
-            j1 = min(math.floor((e - 0.125) / 0.25), 1439)
-            # every 2nd point (0.5 degree) is plenty for a box mean
-            a = opendap_ascii(url, f'anom[{t0}:1:{t1}][{i0}:2:{i1}][{j0}:2:{j1}]')
-            lats = -89.875 + 0.25 * np.arange(i0, i1 + 1, 2)
-            w8 = np.cos(np.deg2rad(lats))[None, :, None] * np.ones_like(a)
-            ok = np.isfinite(a)
-            return np.where(ok, a * w8, 0).sum(axis=(1, 2)) / np.where(ok, w8, 0).sum(axis=(1, 2))
-
-        with ThreadPoolExecutor(len(OISST_BOXES)) as pool:
-            results = dict(zip(OISST_BOXES, pool.map(box, OISST_BOXES)))
-        for key, vals in results.items():
-            for k, v in enumerate(vals):
-                series[key][jan1 + dt.timedelta(days=t0 + k)] = float(v)
-    dates = sorted(set.intersection(*(set(s) for s in series.values())))[-days:]
-    out = {k: [series[k][d] for d in dates] for k in OISST_BOXES}
-    out['dmi'] = [w - e for w, e in zip(out['iod_w'], out['iod_e'])]
-    log(f'OISST daily: {dates[0]}..{dates[-1]}')
-    return {
-        'source': 'NOAA OISST v2.1 (daily anomalies vs 1991-2020)',
-        'dates': [d.isoformat() for d in dates],
-        'series': {k: rlist(v) for k, v in out.items()},
-    }
-
-
-# --------------------------------------------------------------------------------------
-# ERSST monthly + CFSv2 / NMME seasonal forecasts
+# ERSSTv6 monthly + CFSv2 / NMME seasonal forecasts
 # --------------------------------------------------------------------------------------
 
 def mask_ice(anom: np.ndarray, months: list[tuple[int, int]], clim: np.ndarray) -> np.ndarray:
@@ -134,13 +70,30 @@ def mask_ice(anom: np.ndarray, months: list[tuple[int, int]], clim: np.ndarray) 
     return out
 
 
+def monthly_obs(cache: Path, patterns: dict) -> tuple[dict, np.ndarray]:
+    months, sst = load_ersst(cache)
+    clim = climatology(months, sst)
+    sel = list(range(len(months) - MONTHLY_MONTHS, len(months)))
+    sel_months = [months[k] for k in sel]
+    anom = mask_ice(anomalies(sel_months, sst[sel], clim), sel_months, clim)
+    idx = compute_indices(anom, patterns)
+    # Peru's ICEN: 3-month running mean of Nino 1+2 (centred; the latest month needs the next)
+    n12 = idx['nino12']
+    icen = np.full_like(n12, np.nan)
+    icen[1:-1] = (n12[:-2] + n12[1:-1] + n12[2:]) / 3
+    series = {k: rlist(idx[k]) for k in SST_KEYS}
+    series['icen'] = rlist(icen)
+    labels = [ym_str(m) for m in sel_months]
+    log(f'ERSSTv6 monthly: {labels[0]}..{labels[-1]}')
+    return {'source': 'NOAA ERSSTv6 (monthly anomalies vs 1991-2020)', 'months': labels, 'series': series}, clim
+
+
 def nmme_dirs(model: str) -> list[str]:
     html = http_get(f'{NMME}/{model}/').text
     return sorted(set(re.findall(r'href="(\d{10})/"', html)))
 
 
 def nmme_targets(ds) -> list[tuple[int, int]]:
-    """Target months from 'months since 1960-01-..' values."""
     out = []
     for t in np.asarray(ds['target'][:]):
         k = int(math.floor(float(t) + 1e-6))
@@ -162,7 +115,8 @@ def seasonal_forecasts(cache: Path, clim: np.ndarray, patterns: dict) -> dict:
     path = download(f'{NMME}/{NMME_MEMBERS_MODEL}/{d}/{fname}', cache / 'nmme' / fname)
     with netCDF4.Dataset(path) as ds:
         targets = nmme_targets(ds)
-        f = np.asarray(ds['fcst'][:].filled(np.nan) if hasattr(ds['fcst'][:], 'filled') else ds['fcst'][:])
+        raw = ds['fcst'][:]
+        f = np.asarray(raw.filled(np.nan) if hasattr(raw, 'filled') else raw)
     f = to_ersst_grid(f.astype(np.float64))  # (members, leads, 89, 180)
     f[np.abs(f) > 1e10] = np.nan
     for k, (_, m) in enumerate(targets):
@@ -188,10 +142,7 @@ def seasonal_forecasts(cache: Path, clim: np.ndarray, patterns: dict) -> dict:
         for k, (_, m) in enumerate(t):
             g[k][~ocean_mask(clim, m)] = np.nan
         gi = compute_indices(g, patterns)
-        # align on the CFSv2 target months
-        models[model] = {
-            k: [rnd(gi[k][t.index(ym)]) if ym in t else None for ym in targets] for k in SST_KEYS
-        }
+        models[model] = {k: [rnd(gi[k][t.index(ym)]) if ym in t else None for ym in targets] for k in SST_KEYS}
     log(f'NMME model means: {", ".join(models)}')
     for old in (cache / 'nmme').glob('*.nc'):
         if f'.{yyyymm}.' not in old.name:
@@ -208,66 +159,23 @@ def seasonal_forecasts(cache: Path, clim: np.ndarray, patterns: dict) -> dict:
     }
 
 
-def official_monthly(months: list[str]) -> dict:
-    out = {}
-    seas = ['DJF', 'JFM', 'FMA', 'MAM', 'AMJ', 'MJJ', 'JJA', 'JAS', 'ASO', 'SON', 'OND', 'NDJ']
-    try:
-        oni = {}
-        for line in http_get(ONI_URL).text.splitlines()[1:]:
-            p = line.split()
-            if len(p) == 4 and p[0] in seas:
-                oni[f'{int(p[1]):04d}-{seas.index(p[0]) + 1:02d}'] = float(p[3])
-        out['oni'] = {
-            'name': 'ONI (CPC, 3-month mean)',
-            'values': [oni.get(m) for m in months],
+def official_block() -> dict:
+    """Official series trimmed to the last OFFICIAL_MONTHS months (each on its own axis)."""
+    raw = official.collect()
+    monthly = {}
+    for key, s in raw['monthly'].items():
+        months = sorted(s['values'])[-OFFICIAL_MONTHS:]
+        monthly[key] = {
+            'name': s['name'],
+            'source': s['source'],
+            'months': months,
+            'values': [rnd(s['values'][m]) for m in months],
         }
-    except Exception as e:
-        log(f'ONI not available: {e}')
-    try:
-        pdo = {}
-        for line in http_get(PDO_URL).text.splitlines()[2:]:
-            p = line.split()
-            if len(p) == 13 and p[0].isdigit():
-                for k, v in enumerate(p[1:]):
-                    if abs(float(v)) < 90:
-                        pdo[f'{int(p[0]):04d}-{k + 1:02d}'] = float(v)
-        out['pdo'] = {'name': 'NCEI ERSSTv5 PDO', 'values': [pdo.get(m) for m in months]}
-    except Exception as e:
-        log(f'NCEI PDO not available: {e}')
-    try:
-        pmm = {}
-        for line in http_get(PMM_URL).text.splitlines()[1:]:
-            p = line.split()
-            if len(p) >= 3:
-                pmm[f'{int(p[0]):04d}-{int(p[1]):02d}'] = float(p[2])
-        out['pmm'] = {'name': 'Chiang & Vimont PMM (official)', 'values': [pmm.get(m) for m in months]}
-    except Exception as e:
-        log(f'Official PMM not available: {e}')
-    return out
-
-
-def monthly_obs(cache: Path, patterns: dict) -> tuple[dict, np.ndarray]:
-    months, sst = load_ersst(cache)
-    clim = climatology(months, sst)
-    sel = list(range(len(months) - MONTHLY_MONTHS, len(months)))
-    sel_months = [months[k] for k in sel]
-    anom = mask_ice(anomalies(sel_months, sst[sel], clim), sel_months, clim)
-    idx = compute_indices(anom, patterns)
-    labels = [ym_str(m) for m in sel_months]
-    log(f'ERSST monthly: {labels[0]}..{labels[-1]}')
-    return (
-        {
-            'source': 'NOAA ERSSTv5 (monthly anomalies vs 1991-2020)',
-            'months': labels,
-            'series': {k: rlist(idx[k]) for k in SST_KEYS},
-            'official': official_monthly(labels),
-        },
-        clim,
-    )
+    return {'monthly': monthly, 'weekly': raw['weekly']}
 
 
 # --------------------------------------------------------------------------------------
-# CPC teleconnection indices (observed + GEFS)
+# CPC teleconnection indices (observed + GEFS) and GEFS-derived series
 # --------------------------------------------------------------------------------------
 
 def cpc_teleconnection(key: str) -> dict:
@@ -297,41 +205,36 @@ def cpc_teleconnection(key: str) -> dict:
         dates[j] = r['valid_time']
     log(f'{key.upper()}: obs through {obs[-1][0]}, GEFS init {init} ({len(mems)} members, {len(leads)} leads)')
     return {
-        'obs': {
-            'source': 'NOAA CPC (CDAS) daily index',
-            'dates': [d.isoformat() for d, _ in obs],
-            'values': rlist([v for _, v in obs]),
-        },
-        'forecast': {
-            'model': 'GEFS',
-            'source': 'NOAA CPC GEFS ensemble index forecast',
-            'init': init,
-            'dates': dates,
-            'members': [rlist(row) for row in grid],
-            'mean': rlist(np.nanmean(grid, axis=0)),
-        },
+        'obs': {'source': 'NOAA CPC (CDAS) daily index', 'dates': [d.isoformat() for d, _ in obs],
+                'values': rlist([v for _, v in obs])},
+        'forecast': {'model': 'GEFS', 'source': 'NOAA CPC GEFS ensemble index forecast', 'init': init,
+                     'dates': dates, 'members': [rlist(row) for row in grid], 'mean': rlist(np.nanmean(grid, axis=0))},
     }
 
 
-def aam_index(cache: Path | None, pool: ThreadPoolExecutor) -> dict:
-    res = aam.build(cache, pool)
-    members = res['members']
-    return {
-        'sigma': res['sigma'],
-        'obs': {
-            'source': 'GEFS control 00Z analyses, anomaly vs NCEP/NCAR R1 1991-2020',
-            'dates': [d.isoformat() for d, _ in res['hist']],
-            'values': rlist([v for _, v in res['hist']]),
-        },
-        'forecast': {
-            'model': 'GEFS',
-            'source': 'GEFS 31-member ensemble, 00Z valid times',
-            'init': res['init'],
-            'dates': res['dates'],
-            'members': [rlist(row) for row in members],
-            'mean': rlist(members.mean(axis=0)),
-        },
+def gefs_series(cache: Path | None, pool: ThreadPoolExecutor) -> dict:
+    res = aam.build(cache, pool, history_days=TELE_DAYS)
+    sources = {
+        'aam': 'GEFS control 00Z analyses, anomaly vs NCEP/NCAR R1 1991-2020',
+        'u50eq': 'GEFS control 00Z analyses, zonal-mean zonal wind 50 hPa, 10S-10N',
+        'u10_60n': 'GEFS control 00Z analyses, zonal-mean zonal wind 10 hPa, 60N',
     }
+    out = {}
+    for key, src in sources.items():
+        members = res['members'][key]
+        block = {
+            'obs': {'source': src, 'dates': [d.isoformat() for d, _ in res['hist'][key]],
+                    'values': rlist([v for _, v in res['hist'][key]])},
+            'forecast': {'model': 'GEFS', 'source': 'GEFS 31-member ensemble, 00Z valid times', 'init': res['init'],
+                         'dates': res['dates'], 'members': [rlist(row) for row in members],
+                         'mean': rlist(members.mean(axis=0))},
+        }
+        if key == 'aam':
+            block['sigma'] = res['sigma']
+        if key == 'u10_60n' and res.get('pvClim'):
+            block['climMonthly'] = res['pvClim']
+        out[key] = block
+    return out
 
 
 # --------------------------------------------------------------------------------------
@@ -347,36 +250,40 @@ def safe(name: str, fn, *args):
         return None
 
 
-def run(out_path: Path, cache: Path, workers: int = 24, skip_aam: bool = False) -> dict:
+def run(out_path: Path, cache: Path, workers: int = 24, skip_gefs: bool = False) -> dict:
     cache.mkdir(parents=True, exist_ok=True)
     patterns = load_patterns()
 
     monthly, clim = monthly_obs(cache, patterns)
+    off = safe('official', official_block) or {'monthly': {}, 'weekly': {}}
     data = {
-        'version': 1,
+        'version': 2,
         'generated': utcnow().strftime('%Y-%m-%dT%H:%MZ'),
-        'daily': safe('OISST daily', oisst_daily, DAILY_DAYS),
+        'daily': safe('daily SST', daily_sst.build, cache, DAILY_DAYS),
+        'weekly': off['weekly'],
         'monthly': monthly,
+        'official': off['monthly'],
         'seasonal': safe('CFSv2 / NMME', seasonal_forecasts, cache, clim, patterns),
         'tele': {},
         'validation': json.loads(Path(__file__).with_name('patterns.json').read_text()).get('validation'),
     }
     for key in TELE:
         data['tele'][key] = safe(key, cpc_teleconnection, key)
-    if not skip_aam:
+    if not skip_gefs:
         with ThreadPoolExecutor(workers) as pool:
-            data['tele']['aam'] = safe('AAM', aam_index, cache, pool)
+            data['tele'].update(safe('GEFS AAM / QBO / vortex', gefs_series, cache, pool) or {})
 
-    # keep yesterday's values for any section that failed today
+    # keep the last values of any section that failed this time
     if out_path.exists():
         try:
             old = json.loads(out_path.read_text())
-            for k in ('daily', 'seasonal'):
-                if data[k] is None and old.get(k):
-                    data[k] = old[k]
-            for k, v in data['tele'].items():
-                if v is None and old.get('tele', {}).get(k):
-                    data['tele'][k] = old['tele'][k]
+            if old.get('version') == 2:
+                for k in ('daily', 'seasonal', 'weekly', 'official'):
+                    if not data[k] and old.get(k):
+                        data[k] = old[k]
+                for k, v in (old.get('tele') or {}).items():
+                    if not data['tele'].get(k) and v:
+                        data['tele'][k] = v
         except Exception:
             pass
 
@@ -391,9 +298,10 @@ def main():
     p.add_argument('--out', type=Path, default=Path('public/modes.json'))
     p.add_argument('--cache', type=Path, default=Path('.cache'))
     p.add_argument('--workers', type=int, default=24)
-    p.add_argument('--skip-aam', action='store_true', help='skip the GEFS AAM section (slow)')
+    p.add_argument('--skip-gefs', '--skip-aam', dest='skip_gefs', action='store_true',
+                   help='skip the GEFS AAM / QBO / polar vortex section (slow)')
     args = p.parse_args()
-    run(args.out, args.cache, args.workers, args.skip_aam)
+    run(args.out, args.cache, args.workers, args.skip_gefs)
 
 
 if __name__ == '__main__':

@@ -25,6 +25,8 @@ from sst_indices import LAT2D, LON2D, MASKS, PATTERNS_PATH, WEIGHTS, box_mean, c
 PDO_URL = 'https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/index/ersst.v5.pdo.dat'
 PMM_URL = 'https://www.aos.wisc.edu/dvimont/MModes/RealTime/PMM.txt'
 ONI_URL = 'https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt'
+RONI_URL = 'https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt'
+TPI_URL = 'https://psl.noaa.gov/data/timeseries/IPOTPI/tpi.timeseries.ersstv5.data'
 DMI_URL = 'https://psl.noaa.gov/gcos_wgsp/Timeseries/Data/dmi.had.long.data'
 AMO_URL = 'https://psl.noaa.gov/data/correlation/amon.us.data'
 
@@ -62,9 +64,15 @@ def official_series() -> dict[str, dict]:
         p = line.split()
         if len(p) == 4 and p[0] in seas:
             oni[(int(p[1]), seas.index(p[0]) + 1)] = float(p[3])  # centre month
+    roni = {}
+    for line in http_get(RONI_URL).text.splitlines()[1:]:
+        p = line.split()
+        if len(p) == 3 and p[0] in seas:
+            roni[(int(p[1]), seas.index(p[0]) + 1)] = float(p[2])
     dmi = parse_table(http_get(DMI_URL).text, -9999.0)
     amo = parse_table(http_get(AMO_URL).text, -99.99)
-    return {'pdo': pdo, 'pmm': pmm, 'oni': oni, 'dmi': dmi, 'amo': amo}
+    tpi = parse_table(http_get(TPI_URL).text, -99.0)
+    return {'pdo': pdo, 'pmm': pmm, 'oni': oni, 'roni': roni, 'dmi': dmi, 'amo': amo, 'tpi': tpi}
 
 
 def fit_pattern(x: np.ndarray, y: np.ndarray, mask: np.ndarray):
@@ -124,6 +132,13 @@ def main():
     anom = anomalies(months, sst)
     ref = official_series()
 
+    # ---- RONI scale: relative Nino 3.4 rescaled to the variance of Nino 3.4 (1991-2020)
+    base = [k for k, ym in enumerate(months) if 1991 <= ym[0] <= 2020]
+    n34 = box_mean(anom[base], 'nino34')
+    rel = n34 - box_mean(anom[base], 'trop')
+    rel_scale = float(np.std(n34) / np.std(rel))
+    log(f'relative Nino 3.4 scale: {rel_scale:.3f}')
+
     sel = [k for k, ym in enumerate(months) if FIT[0] <= ym[0] <= FIT[1]]
     fit_months = [months[k] for k in sel]
     x = anom[sel]
@@ -156,8 +171,9 @@ def main():
     PATTERNS_PATH.write_text(
         json.dumps(
             {
-                'source': 'ERSSTv5 1950-2025, anomalies w.r.t. 1991-2020',
-                'pdo': {**pdo, 'reference': 'NCEI ERSST v5 PDO'},
+                'source': 'ERSSTv6 1950-2025, anomalies w.r.t. 1991-2020',
+                'rel_scale': round(rel_scale, 4),
+                'pdo': {**pdo, 'reference': 'NCEI ERSST PDO'},
                 'pmm': {**pmm, 'reference': 'Chiang & Vimont PMM SST index'},
             },
             separators=(',', ':'),
@@ -170,14 +186,17 @@ def main():
 
     idx = compute_indices(anom, load_patterns())
     series = {k: {ym: float(v[t]) for t, ym in enumerate(months)} for k, v in idx.items()}
-    n34 = series['nino34']
-    n34_3m = {
-        ym: np.mean([n34.get((ym[0] + (ym[1] - 1 + d) // 12, (ym[1] - 1 + d) % 12 + 1), np.nan) for d in (-1, 0, 1)])
-        for ym in n34
-    }
-    n34_3m = {k: v for k, v in n34_3m.items() if np.isfinite(v)}
+    def three_month(ser):
+        out = {
+            ym: np.mean([ser.get((ym[0] + (ym[1] - 1 + d) // 12, (ym[1] - 1 + d) % 12 + 1), np.nan) for d in (-1, 0, 1)])
+            for ym in ser
+        }
+        return {k: v for k, v in out.items() if np.isfinite(v)}
+
     report = {
-        'nino34_vs_oni': corr_report('Nino3.4/ONI', n34_3m, ref['oni']),
+        'nino34_vs_oni': corr_report('Nino3.4/ONI', three_month(series['nino34']), ref['oni']),
+        'rnino34_vs_roni': corr_report('rel/RONI', three_month(series['rnino34']), ref['roni']),
+        'tpi_vs_psl': corr_report('TPI', series['tpi'], ref['tpi'], (1950, 2025)),
         'dmi_vs_hadisst': corr_report('DMI', series['dmi'], ref['dmi']),
         'amo_vs_psl': corr_report('AMO', series['amo'], ref['amo'], (1950, 2023)),
         'pdo_vs_ncei': corr_report('PDO', series['pdo'], ref['pdo'], (1950, 2026)),

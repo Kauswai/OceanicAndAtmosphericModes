@@ -45,12 +45,21 @@
                 <path class="fill-pos" d={obsArea} clip-path="url(#{uid}-above)" />
                 <path class="fill-neg" d={obsArea} clip-path="url(#{uid}-below)" />
             {/if}
-            {#if showDaily && dailyVisible.length > 1}
-                <polyline class="daily" points={pts(dailyVisible)} />
-            {/if}
-            {#if showOfficial && officialVisible.length > 1}
-                <polyline class="official" points={pts(officialVisible)} />
-            {/if}
+            {#each dailyVisible as ln (ln.name)}
+                {#if ln.points.length > 1}
+                    <polyline class="daily" style:stroke={ln.color} points={pts(ln.points)} />
+                {/if}
+            {/each}
+            {#each overlaysVisible as ln (ln.name)}
+                {#if ln.points.length > 1}
+                    <polyline
+                        class="official"
+                        style:stroke={ln.color}
+                        style:stroke-dasharray={ln.dash || '4 3'}
+                        points={pts(ln.points)}
+                    />
+                {/if}
+            {/each}
 
             <!-- ensemble -->
             {#if fc}
@@ -72,7 +81,7 @@
             {#if obsVisible.length > 1}
                 <polyline class="obs" points={pts(obsVisible)} />
             {/if}
-            {#if series.mode.freq === 'monthly'}
+            {#if series.freq === 'monthly'}
                 {#each obsVisible as p}
                     <circle class="obs-dot" cx={x(p.t)} cy={y(p.v)} r="2.2" />
                 {/each}
@@ -174,7 +183,7 @@
     let hover: { t: number; left: number; top: number; html: string } | null = null;
 
     $: fc = series.forecast;
-    $: monthly = series.mode.freq === 'monthly';
+    $: monthly = series.freq === 'monthly';
     $: lastObsT = series.latest ? series.latest.t : Date.now();
     $: fcEnd = fc && fc.times.length ? fc.times[fc.times.length - 1] : lastObsT;
     $: fcStart = fc && fc.times.length ? Math.min(fc.times[0], lastObsT + (monthly ? 15 : 0.5) * DAY) : lastObsT;
@@ -182,8 +191,10 @@
     $: x1 = Math.max(lastObsT, fcEnd) + (monthly ? 12 : 0.6) * DAY;
 
     $: obsVisible = series.obs.filter(p => p.t >= x0 - 40 * DAY);
-    $: dailyVisible = series.obsDaily.filter(p => p.t >= x0);
-    $: officialVisible = series.official ? series.official.points.filter(p => p.t >= x0 - 40 * DAY) : [];
+    $: dailyVisible = showDaily ? series.daily.map(l => ({ ...l, points: l.points.filter(p => p.t >= x0) })) : [];
+    $: overlaysVisible = showOfficial
+        ? series.overlays.map(l => ({ ...l, points: l.points.filter(p => p.t >= x0 - 40 * DAY) }))
+        : [];
 
     /** mean track points, starting from the latest observation */
     $: fcPoints = fc
@@ -192,7 +203,12 @@
     $: anchor = series.latest;
 
     // ---- y domain from everything visible
-    $: yDomain = computeDomain(series, obsVisible, showDaily ? dailyVisible : [], showMembers || showSpread);
+    $: yDomain = computeDomain(
+        series,
+        obsVisible,
+        [...dailyVisible, ...overlaysVisible].flatMap(l => l.points),
+        showMembers || showSpread,
+    );
     function computeDomain(s: ModeSeries, obs: Point[], daily: Point[], withMembers: boolean): [number, number] {
         const vals: number[] = [s.mode.threshold, -s.mode.threshold];
         obs.forEach(p => vals.push(p.v));
@@ -367,6 +383,9 @@
         return x0 + ((sx - ML) / (VW - ML - MR)) * (x1 - x0);
     }
 
+    const mjoText = (label: string) =>
+        series.mjoPhase && series.mjoPhase[label] ? ` · phase ${series.mjoPhase[label]}` : '';
+
     function onMove(e: PointerEvent) {
         const t = svgTime(e);
         if (t < x0 || t > x1) {
@@ -386,7 +405,7 @@
                 `<b>${monthly ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])}</b> · ${fc.model} ` +
                     (monthly ? `lead ${step}` : `day +${step}`),
             );
-            lines.push(`Ensemble mean <b>${fmt(mean)}</b> ${m.unit} · ${phaseLabel(m, mean)}`);
+            lines.push(`Ensemble mean <b>${fmt(mean)}</b> ${m.unit} · ${phaseLabel(m, mean)}${mjoText(fc.labels[step])}`);
             if (vals.length) {
                 lines.push(
                     `10–90 %: ${fmt(quantile(vals, 0.1))} … ${fmt(quantile(vals, 0.9))} ` +
@@ -411,22 +430,22 @@
                 ht = o.t;
                 lines.push(
                     `<b>${monthly ? formatMonth(o.label) : formatDay(o.label)}</b> · observed`,
-                    `${m.short} <b>${fmt(o.v)}</b> ${m.unit} · ${phaseLabel(m, o.v)}`,
+                    `${m.short} <b>${fmt(o.v)}</b> ${m.unit} · ${phaseLabel(m, o.v)}${mjoText(o.label)}`,
                 );
-                if (series.official && showOfficial) {
-                    const of = nearest(series.official.points, o.t, 2);
-                    if (of) {
-                        lines.push(`${series.official.name}: ${fmt(of.v)}`);
-                    }
+            }
+            for (const ln of overlaysVisible) {
+                const of = nearest(ln.points, o ? o.t : t, monthly ? 16 : 4);
+                if (of) {
+                    lines.push(`<small>${ln.name}: <b>${fmt(of.v)}</b></small>`);
                 }
             }
-            if (showDaily && series.obsDaily.length) {
-                const d = nearest(series.obsDaily, t, 1);
+            for (const ln of dailyVisible) {
+                const d = nearest(ln.points, t, 1);
                 if (d) {
                     if (!o) {
                         ht = d.t;
                     }
-                    lines.push(`<small>Daily OISST ${formatDay(d.label)}: ${fmt(d.v)}</small>`);
+                    lines.push(`<small>${ln.name} ${formatDay(d.label)}: <b>${fmt(d.v)}</b></small>`);
                 }
             }
         }

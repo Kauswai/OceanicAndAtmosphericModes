@@ -41,9 +41,10 @@ def session() -> requests.Session:
     return _tls.s
 
 
-def http_get(url: str, headers: dict | None = None, timeout: int = 120, tries: int = 4) -> requests.Response:
+def http_get(url: str, headers: dict | None = None, timeout: int = 120, tries: int = 5) -> requests.Response:
     last = None
     for attempt in range(tries):
+        wait = 2 * 2**attempt
         try:
             r = session().get(url, headers=headers or BROWSER_HEADERS, timeout=timeout)
             if r.status_code in (200, 206):
@@ -51,11 +52,14 @@ def http_get(url: str, headers: dict | None = None, timeout: int = 120, tries: i
             if r.status_code == 404:
                 r.raise_for_status()
             last = requests.HTTPError(f'{r.status_code} for {url}')
+            # NOAA PSL rate-limits (429): honour Retry-After
+            if r.status_code in (429, 503) and r.headers.get('Retry-After', '').isdigit():
+                wait = min(120, int(r.headers['Retry-After']))
         except requests.HTTPError:
             raise
         except requests.RequestException as e:  # network hiccup, retry
             last = e
-        time.sleep(2 * (attempt + 1))
+        time.sleep(wait)
     raise RuntimeError(f'GET failed: {url}: {last}')
 
 

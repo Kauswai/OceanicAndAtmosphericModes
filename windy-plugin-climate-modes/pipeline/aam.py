@@ -120,12 +120,17 @@ class AamReader:
             cache_dir.mkdir(parents=True, exist_ok=True)
 
     def _cache(self, init: dt.datetime, member: str, fhour: int) -> Path | None:
-        return self.cache_dir / f'{init:%Y%m%d%H}_{member}_f{fhour:03d}.json' if self.cache_dir else None
+        return self.cache_dir / f'{init:%Y%m%d%H}_{member}_f{fhour:03d}.v2.json' if self.cache_dir else None
 
     def aam(self, init: dt.datetime, member: str, fhour: int) -> float:
+        return self.stats(init, member, fhour)['aam']
+
+    def stats(self, init: dt.datetime, member: str, fhour: int) -> dict:
+        """AAM plus the zonal-mean winds used for the QBO (50 hPa, 10S-10N) and the
+        stratospheric polar vortex (10 hPa, 60N)."""
         cf = self._cache(init, member, fhour)
         if cf and cf.exists():
-            return json.loads(cf.read_text())['aam']
+            return json.loads(cf.read_text())
         url = gefs_url(init, member, fhour)
         idx = http_get(url + '.idx').text.splitlines()
         offsets = [int(line.split(':')[1]) for line in idx]
@@ -142,10 +147,18 @@ class AamReader:
             else:
                 raise RuntimeError(f'Incomplete GRIB message {url} {key}')
             ubar.append(decode_grib(buf).mean(axis=1))  # (361,) zonal mean, 90N -> 90S
-        value = aam_from_zonal_mean(np.array(ubar), np.linspace(90, -90, 361))
+        lats = np.linspace(90, -90, 361)
+        ubar = np.array(ubar)
+        eq = np.abs(lats) <= 10
+        w = np.cos(np.deg2rad(lats[eq]))
+        value = {
+            'aam': aam_from_zonal_mean(ubar, lats),
+            'u50eq': float((ubar[LEVELS.index(50)][eq] * w).sum() / w.sum()),
+            'u10_60n': float(ubar[LEVELS.index(10)][60]),  # row 60 = 60N
+        }
         if cf:
             tmp = cf.with_suffix('.tmp')
-            tmp.write_text(json.dumps({'aam': value}))
+            tmp.write_text(json.dumps(value))
             os.replace(tmp, cf)
         return value
 
@@ -154,6 +167,9 @@ class AamReader:
             return
         cutoff = utcnow() - dt.timedelta(days=keep_days)
         for f in self.cache_dir.glob('*.json'):
+            if not f.name.endswith('.v2.json'):
+                f.unlink()  # old single-value cache
+                continue
             try:
                 if dt.datetime.strptime(f.name[:10], '%Y%m%d%H') < cutoff:
                     f.unlink()
@@ -179,8 +195,10 @@ def load_calibration() -> dict:
 
 def build(cache: Path | None, pool: ThreadPoolExecutor, history_days: int = 120, lead_days: int = 16) -> dict:
     reader = AamReader(cache / 'aam' if cache else None)
-    clim_monthly = r1_monthly_climatology()
-    offset = load_calibration()['offset']
+    cal = load_calibration()
+    # static R1 climatologies are stored in aam_calibration.json (PSL rate-limits runners)
+    clim_monthly = np.array(cal['clim_monthly']) if 'clim_monthly' in cal else r1_monthly_climatology()
+    offset = cal['offset']
 
     init = latest_init(24 * lead_days)
     d0 = init.date()
@@ -191,29 +209,56 @@ def build(cache: Path | None, pool: ThreadPoolExecutor, history_days: int = 120,
 
     hist_days = [d0 - dt.timedelta(days=k) for k in range(history_days, 0, -1)]
     hist_jobs = {
-        d: pool.submit(reader.aam, dt.datetime(d.year, d.month, d.day), 'gec00', 0) for d in hist_days + [d0]
+        d: pool.submit(reader.stats, dt.datetime(d.year, d.month, d.day), 'gec00', 0) for d in hist_days + [d0]
     }
     fc_days = [d0 + dt.timedelta(days=k) for k in range(lead_days + 1)]
     fc_jobs = {
-        (m, k): pool.submit(reader.aam, init, m, 24 * k) for m in GEFS_MEMBERS for k in range(1, lead_days + 1)
+        (m, k): pool.submit(reader.stats, init, m, 24 * k) for m in GEFS_MEMBERS for k in range(1, lead_days + 1)
     }
 
-    hist = []
-    for d in hist_days:
+    series = {'aam': lambda day, st: anomaly(day, st['aam']), 'u50eq': lambda day, st: st['u50eq'],
+              'u10_60n': lambda day, st: st['u10_60n']}
+    hist = {k: [] for k in series}
+    for d in hist_days + [d0]:
         try:
-            hist.append((d, anomaly(d, hist_jobs[d].result())))
+            st = hist_jobs[d].result()
         except Exception as e:  # a missing analysis should not kill the run
-            log(f'AAM analysis {d} failed: {e}')
-    a0 = anomaly(d0, hist_jobs[d0].result())
-    members = []
+            log(f'GEFS analysis {d} failed: {e}')
+            continue
+        for k, f in series.items():
+            hist[k].append((d, f(d, st)))
+    a0 = hist_jobs[d0].result()
+    members = {k: [] for k in series}
     for m in GEFS_MEMBERS:
-        members.append([a0] + [anomaly(fc_days[k], fc_jobs[(m, k)].result()) for k in range(1, lead_days + 1)])
+        sts = [fc_jobs[(m, k)].result() for k in range(1, lead_days + 1)]
+        for key, f in series.items():
+            members[key].append([f(d0, a0)] + [f(fc_days[k + 1], st) for k, st in enumerate(sts)])
     reader.prune()
-    members = np.array(members)
     return {
         'init': init.strftime('%Y-%m-%dT%H:%MZ'),
-        'hist': hist + [(d0, a0)],
         'dates': [d.isoformat() for d in fc_days],
-        'members': members,
         'sigma': SIGMA / UNIT,
+        'hist': hist,
+        'members': {k: np.array(v) for k, v in members.items()},
+        'pvClim': cal.get('u10_60n_clim'),
     }
+
+
+def r1_u10_60n_climatology() -> list[float]:
+    """(12,) R1 1991-2020 monthly zonal-mean zonal wind at 10 hPa, 60N (m/s)."""
+    lev = R1_LEVELS.index(10)
+    row = 12  # 90N - 12 * 2.5 = 60N
+    out = []
+    for m in range(12):
+        u = opendap_ascii(R1_LTM, f'uwnd[{m}:1:{m}][{lev}:1:{lev}][{row}:1:{row}][0:1:143]')
+        out.append(round(float(np.nanmean(u)), 2))
+    return out
+
+
+if __name__ == '__main__':
+    # store the static climatologies next to the GEFS-R1 offset
+    cal = load_calibration()
+    cal['clim_monthly'] = [float(v) for v in r1_monthly_climatology()]
+    cal['u10_60n_clim'] = r1_u10_60n_climatology()
+    CALIBRATION_PATH.write_text(json.dumps(cal, indent=1))
+    log(f'AAM clim {cal["clim_monthly"][:3]}..., u10 60N clim {cal["u10_60n_clim"]}')
