@@ -130,5 +130,7 @@ def ym_str(ym: tuple[int, int]) -> str:
 
 def rnd(x, nd: int = 2):
     """Round for JSON output; NaN becomes null."""
+    if x is None:
+        return None
     x = float(x)
     return None if not np.isfinite(x) else round(x, nd)

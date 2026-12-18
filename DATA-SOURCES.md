@@ -31,11 +31,15 @@ data.
 
 | Provider | Data used | Terms |
 | --- | --- | --- |
-| NOAA PSL | ERSST v6, OISST v2.1 climatology, NCEP/NCAR Reanalysis 1, TPI, DMI and AMO reference series | Citation and use notes on each [PSL dataset page](https://psl.noaa.gov/data/gridded/) |
+| NOAA PSL | ERSST v6, OISST v2.1 climatology, NCEP/NCAR Reanalysis 1 (850 hPa wind climatology), TPI, DMI and AMO reference series | Citation and use notes on each [PSL dataset page](https://psl.noaa.gov/data/gridded/) |
 | NOAA NCEI | OISST v2.1 (Climate Data Record), PDO index | [NOAA data licence](https://www.ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ncdc:C00844) |
 | NOAA CPC | ONI, RONI, weekly and monthly Niño indices, SOI, equatorial SOI, QBO, AO / NAO / PNA / AAO and their GEFS forecasts, CFSv2 and NMME real-time anomalies | [NWS disclaimer and use](https://www.weather.gov/disclaimer) |
 | NOAA NCEP | GEFS, CFS / CDAS SST, via NOMADS and the [NOAA Open Data Dissemination program on AWS](https://registry.opendata.aws/collab/noaa/) | [NOAA ODD terms](https://www.noaa.gov/information-technology/open-data-dissemination) |
 | NMME partners | Model forecasts: CanESM5 and GEM5.2-NEMO (ECCC), NASA GEOS-S2S, NCAR CESM1 / CCSM4, distributed by NOAA CPC | Each modelling centre's terms; see [NMME](https://www.cpc.ncep.noaa.gov/products/NMME/) |
+| NOAA PMEL | Warm water volume (GTMBA) | Credit NOAA PMEL GTMBA ([GTMBA](https://www.pmel.noaa.gov/gtmba/)); [NOAA disclaimer](https://www.noaa.gov/disclaimer) |
+| NOAA CPC | GODAS equatorial heat content index and pentad equatorial temperature section | [NWS disclaimer and use](https://www.weather.gov/disclaimer) |
+| NASA GSFC | Atmospheric angular momentum series (MERRA-2, GEOS-FP); Ozone Watch stratosphere series and climatologies (MERRA-2 / GEOS-FP) | [NASA data and media use](https://www.nasa.gov/nasa-brand-center/images-and-media/); credit NASA GSFC / GMAO |
+| FU Berlin / KIT | Monthly QBO zonal wind at Singapore (Canton, Gan before) | Cite Naujokat (1986), *J. Atmos. Sci.* 43, 1873, and the FU Berlin / KIT QBO data set |
 | D. Vimont, UW–Madison | PMM and AMM indices | Cite Chiang & Vimont (2004), *J. Climate* 17, 4143 |
 | E. Di Lorenzo, o3d.org | NPGO index | Cite Di Lorenzo et al. (2008), *GRL* 35, L08607 |
 

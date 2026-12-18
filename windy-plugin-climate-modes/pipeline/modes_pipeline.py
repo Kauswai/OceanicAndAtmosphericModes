@@ -32,6 +32,7 @@ import numpy as np
 
 import aam
 import daily_sst
+import ocean_dyn
 import official
 from common import download, http_get, log, rnd, utcnow, ym_str
 from ersst import anomalies, climatology, load_ersst, ocean_mask
@@ -212,34 +213,138 @@ def cpc_teleconnection(key: str) -> dict:
     }
 
 
+def running_mean(values: list, n: int) -> list:
+    out = []
+    for i in range(len(values)):
+        w = [v for v in values[max(0, i - n + 1): i + 1] if v is not None]
+        out.append(sum(w) / len(w) if len(w) >= n * 0.8 else None)
+    return out
+
+
+GEFS_SOURCES = {
+    'aam': 'GEFS control 00Z analyses, anomaly vs NASA MERRA-2 1991-2020',
+    'u50eq': 'GEFS control 00Z analyses, zonal-mean zonal wind 50 hPa, 10S-10N',
+    'u10_60n': 'GEFS control 00Z analyses, zonal-mean zonal wind 10 hPa, 60N',
+    'u50_60n': 'GEFS control 00Z analyses, zonal-mean zonal wind 50 hPa, 60N',
+    't10cap': 'GEFS control 00Z analyses, 10 hPa temperature, 60-90N area mean',
+    'z10w1': 'GEFS control 00Z analyses, wave-1 amplitude of 10 hPa height at 60N',
+    'z10w2': 'GEFS control 00Z analyses, wave-2 amplitude of 10 hPa height at 60N',
+    'vt100': 'GEFS control 00Z analyses, 45-day mean eddy heat flux [v*T*] at 100 hPa, 45-75N',
+}
+
+
 def gefs_series(cache: Path | None, pool: ThreadPoolExecutor) -> dict:
     res = aam.build(cache, pool, history_days=TELE_DAYS)
-    sources = {
-        'aam': 'GEFS control 00Z analyses, anomaly vs NCEP/NCAR R1 1991-2020',
-        'u50eq': 'GEFS control 00Z analyses, zonal-mean zonal wind 50 hPa, 10S-10N',
-        'u10_60n': 'GEFS control 00Z analyses, zonal-mean zonal wind 10 hPa, 60N',
-    }
-    out = {}
-    for key, src in sources.items():
+    out = {'tele': {}, 'hov': {}}
+    for key, src in GEFS_SOURCES.items():
+        hist = res['hist'][key]
+        dates = [d.isoformat() for d, _ in hist]
+        vals = [v for _, v in hist]
         members = res['members'][key]
+        if key == 'vt100':
+            # 45-day trailing mean, as NASA plots it: analyses, then each member's forecast
+            hv = vals
+            vals = running_mean(hv, 45)
+            members = np.array([running_mean(hv[:-1] + list(row), 45)[-members.shape[1]:] for row in members], dtype=float)
         block = {
-            'obs': {'source': src, 'dates': [d.isoformat() for d, _ in res['hist'][key]],
-                    'values': rlist([v for _, v in res['hist'][key]])},
+            'obs': {'source': src, 'dates': dates, 'values': rlist(vals)},
             'forecast': {'model': 'GEFS', 'source': 'GEFS 31-member ensemble, 00Z valid times', 'init': res['init'],
                          'dates': res['dates'], 'members': [rlist(row) for row in members],
-                         'mean': rlist(members.mean(axis=0))},
+                         'mean': rlist(np.nanmean(members, axis=0))},
         }
         if key == 'aam':
             block['sigma'] = res['sigma']
-        if key == 'u10_60n' and res.get('pvClim'):
-            block['climMonthly'] = res['pvClim']
-        out[key] = block
+        out['tele'][key] = block
+
+    # QBO height profile: analyses + ensemble-mean forecast
+    q_hist = res['hist']['qbo']
+    q_mean = res['members']['qbo'].mean(axis=0)  # (lead, level)
+    out['hov']['qboGefs'] = {
+        'name': 'Zonal-mean zonal wind 5S-5N (GEFS)',
+        'source': 'GEFS control 00Z analyses, then the 31-member ensemble mean',
+        'unit': 'm/s', 'axis': 'hPa', 'ys': aam.QBO_LEVELS,
+        'times': [d.isoformat() for d, _ in q_hist] + res['dates'][1:],
+        'values': [list(v) for _, v in q_hist] + [rlist(row) for row in q_mean[1:]],
+        'forecastFrom': res['dates'][1],
+    }
+    # equatorial 850 hPa wind anomaly: westerly wind bursts
+    w_hist = res['hist']['u850eq']
+    w_mean = res['members']['u850eq'].mean(axis=0)
+    out['hov']['wwb'] = {
+        'name': '850 hPa zonal wind anomaly 5S-5N',
+        'source': 'GEFS control 00Z analyses, then the ensemble mean; anomaly vs NCEP/NCAR R1 1991-2020',
+        'unit': 'm/s', 'axis': 'lon', 'ys': [float(x) for x in aam.WWB_LONS],
+        'times': [d.isoformat() for d, _ in w_hist] + res['dates'][1:],
+        'values': [list(v) for _, v in w_hist] + [rlist(row) for row in w_mean[1:]],
+        'forecastFrom': res['dates'][1],
+    }
+    return out
+
+
+def nasa_references(cache: Path) -> dict:
+    """NASA observed series drawn under the GEFS ones (with climatology bands)."""
+    out = {}
+    try:
+        out['aam'] = {'reference': aam.nasa_aam_reference(cache, TELE_DAYS)}
+    except Exception as e:
+        log(f'!! NASA AAM failed: {e}')
+    today = utcnow().date()
+    for key in aam.OZONE_SERIES:
+        try:
+            ow = aam.ozone_watch(key, today)
+        except Exception as e:
+            log(f'!! Ozone Watch {key} failed: {e}')
+            continue
+        if not ow:
+            continue
+        cut = (today - dt.timedelta(days=TELE_DAYS)).isoformat()
+        end = (today + dt.timedelta(days=20)).isoformat()
+        o = [(d, v) for d, v in zip(ow['obs']['dates'], ow['obs']['values']) if d >= cut]
+        c = [i for i, d in enumerate(ow['clim']['dates']) if cut <= d <= end]
+        out[key] = {
+            'reference': {'name': ow['name'], 'source': 'NASA Ozone Watch', 'dates': [d for d, _ in o],
+                          'values': [v for _, v in o]},
+            'refForecast': {'name': 'GEOS-FP forecast (NASA)', 'dates': ow['fcst']['dates'],
+                            'values': ow['fcst']['values']},
+            'climBand': {'name': '1979-2026 mean, 10-90 % (NASA MERRA-2)',
+                         'dates': [ow['clim']['dates'][i] for i in c], 'mean': [ow['clim']['mean'][i] for i in c],
+                         'p10': [ow['clim']['p10'][i] for i in c], 'p90': [ow['clim']['p90'][i] for i in c]},
+        }
+    return out
+
+
+def ocean_dynamics(cache: Path) -> dict:
+    out = {'official': {}, 'hov': {}}
+    for name, fn in (('wwv', ocean_dyn.wwv),):
+        r = safe(name, fn)
+        if r:
+            out['official'][name] = r
+    out['official'].update(safe('heat content', ocean_dyn.heat_content) or {})
+    k = safe('GODAS Kelvin waves', ocean_dyn.kelvin, cache)
+    if k:
+        out['hov']['kelvin'] = k
+    q = safe('Singapore QBO', ocean_dyn.singapore_qbo)
+    if q:
+        out['hov']['qboSing'] = q
     return out
 
 
 # --------------------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------------------
+
+def aam_validation(block: dict | None) -> dict | None:
+    """GEFS AAM analyses vs NASA's observed AAM over their common days."""
+    if not block or not block.get('reference'):
+        return None
+    ref = dict(zip(block['reference']['dates'], block['reference']['values']))
+    pairs = [(v, ref[d]) for d, v in zip(block['obs']['dates'], block['obs']['values']) if v is not None and d in ref]
+    if len(pairs) < 30:
+        return None
+    a = np.array(pairs)
+    return {'aam_vs_nasa': round(float(np.corrcoef(a.T)[0, 1]), 3), 'aam_bias_nasa': round(float((a[:, 0] - a[:, 1]).mean()), 2),
+            'aam_n_nasa': len(pairs)}
+
 
 def safe(name: str, fn, *args):
     """Run one section; a failing source must not take the others down."""
@@ -269,9 +374,22 @@ def run(out_path: Path, cache: Path, workers: int = 24, skip_gefs: bool = False)
     }
     for key in TELE:
         data['tele'][key] = safe(key, cpc_teleconnection, key)
+    data['hov'] = {}
+    dyn = ocean_dynamics(cache)
+    data['official'].update(dyn['official'])
+    data['hov'].update(dyn['hov'])
     if not skip_gefs:
         with ThreadPoolExecutor(workers) as pool:
-            data['tele'].update(safe('GEFS AAM / QBO / vortex', gefs_series, cache, pool) or {})
+            g = safe('GEFS AAM / QBO / vortex', gefs_series, cache, pool) or {}
+        data['tele'].update(g.get('tele', {}))
+        data['hov'].update(g.get('hov', {}))
+    refs = safe('NASA references', nasa_references, cache) or {}
+    for key, extra in refs.items():
+        if data['tele'].get(key):
+            data['tele'][key].update(extra)
+    aam_check = aam_validation(data['tele'].get('aam'))
+    if aam_check:
+        data['validation'] = {**(data['validation'] or {}), **aam_check}
 
     # keep the last values of any section that failed this time
     if out_path.exists():
@@ -281,6 +399,11 @@ def run(out_path: Path, cache: Path, workers: int = 24, skip_gefs: bool = False)
                 for k in ('daily', 'seasonal', 'weekly', 'official'):
                     if not data[k] and old.get(k):
                         data[k] = old[k]
+                for k, v in (old.get('official') or {}).items():
+                    data['official'].setdefault(k, v)
+                for k, v in (old.get('hov') or {}).items():
+                    if not data['hov'].get(k) and v:
+                        data['hov'][k] = v
                 for k, v in (old.get('tele') or {}).items():
                     if not data['tele'].get(k) and v:
                         data['tele'][k] = v

@@ -22,9 +22,22 @@ export interface DailySource {
     series: Record<string, Num[]>;
 }
 
+export interface RefLine {
+    name: string;
+    source?: string;
+    dates: string[];
+    values: Num[];
+}
+
 export interface TeleBlock {
     sigma?: number;
     climMonthly?: number[];
+    /** independent observed series (NASA) */
+    reference?: RefLine;
+    /** NASA GEOS-FP short forecast */
+    refForecast?: RefLine;
+    /** daily climatology: mean and 10 / 90 % */
+    climBand?: { name: string; dates: string[]; mean: Num[]; p10: Num[]; p90: Num[] };
     obs: { source: string; dates: string[]; values: Num[] };
     forecast: { model: string; source: string; init: string; dates: string[]; members: Num[][]; mean: Num[] };
 }
@@ -34,6 +47,19 @@ export interface OfficialSeries {
     source: string;
     months: string[];
     values: Num[];
+}
+
+/** gridded time series drawn as a heatmap (Hovmöller / time-height) */
+export interface HeatSpec {
+    name: string;
+    source: string;
+    unit: string;
+    /** 'lon': x = longitude, y = time (Hovmöller); 'hPa': x = time, y = pressure */
+    axis: 'lon' | 'hPa';
+    times: string[];
+    ys: number[];
+    values: Num[][];
+    forecastFrom?: string;
 }
 
 export interface ModesData {
@@ -53,6 +79,7 @@ export interface ModesData {
         models: Record<string, Record<string, Num[]>>;
     } | null;
     tele: Record<string, TeleBlock | null>;
+    hov?: Record<string, HeatSpec>;
     validation?: Record<string, number>;
 }
 
@@ -100,6 +127,8 @@ export interface ModeDef {
     /** label: full clickable label at that point; without it each box gets a small value tag */
     map?: { layer: MapLayerId; boxes: MapBox[]; label?: [number, number]; above?: boolean; valueKey?: string };
     mjo?: boolean;
+    /** heatmap blocks (data.hov keys) drawn instead of a line graph */
+    heat?: string[];
 }
 
 export type MapLayerId = 'enso' | 'tropical' | 'coastal' | 'dipoles';
@@ -225,6 +254,77 @@ export const MODES: ModeDef[] = [
         map: { layer: 'enso', boxes: [{ key: 'nino12', box: [-10, 0, 270, 280], tag: 'Niño 1+2' }] },
     },
     // ------------------------------------------------------------------ Indian Ocean
+    {
+        id: 'wwv',
+        group: 'enso',
+        section: 'Ocean dynamics',
+        short: 'WWV',
+        name: 'Warm water volume',
+        unit: '10¹⁴ m³',
+        primaryOfficial: 'wwv',
+        threshold: 1,
+        levels: [2.5],
+        pos: 'Recharged',
+        neg: 'Discharged',
+        neutral: 'Near normal',
+        description:
+            'Volume of water warmer than 20 °C, 5°N–5°S, 120°E–80°W (NOAA PMEL, monthly anomaly). A recharged ' +
+            'equatorial Pacific usually leads El Niño by 6–9 months; El Niño then discharges it (recharge oscillator).',
+    },
+    {
+        id: 'hc',
+        group: 'enso',
+        section: 'Ocean dynamics',
+        short: 'Heat content',
+        name: 'Equatorial upper-ocean heat content · 180–100°W',
+        unit: '°C',
+        primaryOfficial: 'hc',
+        officials: ['hc_dateline', 'hc_wide'],
+        threshold: 0.5,
+        levels: [1.5],
+        pos: 'Warm subsurface',
+        neg: 'Cool subsurface',
+        neutral: 'Near normal',
+        description:
+            'Mean temperature anomaly of the top 300 m along the equator (NOAA CPC, GODAS, monthly). It leads the ' +
+            'surface: the subsurface warms before El Niño and cools first as it ends. 160°E–80°W and 130°E–80°W overlaid.',
+    },
+    {
+        id: 'kelvin',
+        group: 'enso',
+        section: 'Ocean dynamics',
+        short: 'Kelvin waves',
+        name: 'Oceanic Kelvin waves · 0–300 m, 2°S–2°N',
+        unit: '°C',
+        heat: ['kelvin'],
+        threshold: 0.5,
+        levels: [2],
+        pos: 'Warm subsurface',
+        neg: 'Cool subsurface',
+        neutral: 'Near normal',
+        description:
+            'Hovmöller of the 0–300 m temperature anomaly along the equator (NOAA CPC GODAS pentads; time runs down). ' +
+            'Downwelling (warm) Kelvin waves slope eastward, crossing the Pacific in 2–3 months; they are usually ' +
+            'forced by westerly wind bursts. Card value: latest pentad, 180–100°W.',
+    },
+    {
+        id: 'wwb',
+        group: 'enso',
+        section: 'Ocean dynamics',
+        short: 'Wind bursts',
+        name: 'Westerly wind bursts · 850 hPa, 5°S–5°N',
+        unit: 'm/s',
+        heat: ['wwb'],
+        threshold: 1.5,
+        levels: [4],
+        pos: 'Westerly anomaly',
+        neg: 'Easterly (trade) anomaly',
+        neutral: 'Near normal',
+        description:
+            'Hovmöller of the 850 hPa zonal wind anomaly along the equator (GEFS analyses, then the 16-day ensemble ' +
+            'mean below the dashed line). Westerly bursts (red, often > 5 m/s for days) over the west Pacific force ' +
+            'downwelling Kelvin waves; easterly surges do the reverse. Card value: latest analysis, 130°E–180°.',
+    },
     {
         id: 'iod',
         group: 'ocean',
@@ -641,6 +741,7 @@ export const MODES: ModeDef[] = [
     {
         id: 'qbo',
         group: 'atmos',
+        section: 'Stratosphere',
         short: 'QBO',
         name: 'Quasi-Biennial Oscillation · 50 hPa',
         unit: 'm/s',
@@ -658,6 +759,7 @@ export const MODES: ModeDef[] = [
     {
         id: 'pv',
         group: 'atmos',
+        section: 'Stratosphere',
         short: 'Vortex',
         name: 'Stratospheric polar vortex · 10 hPa 60°N',
         unit: 'm/s',
@@ -668,8 +770,113 @@ export const MODES: ModeDef[] = [
         neg: 'Reversed (SSW)',
         neutral: 'Neutral',
         description:
-            'Zonal-mean zonal wind at 10 hPa, 60°N (GEFS). A reversal to easterlies in winter is a major sudden ' +
-            'stratospheric warming, often followed by a negative AO / NAO for 30–60 days. Dashed: 1991–2020 mean.',
+            'Zonal-mean zonal wind at 10 hPa, 60°N (GEFS; NASA MERRA-2 / GEOS-FP observed). A reversal to easterlies ' +
+            'in winter is the standard definition of a major sudden stratospheric warming (Charlton & Polvani 2007), ' +
+            'often followed by a negative AO / NAO for 30–60 days. The bar shows the share of members reversed.',
+    },
+    {
+        id: 'qbop',
+        group: 'atmos',
+        section: 'Stratosphere',
+        short: 'QBO profile',
+        name: 'QBO height profile · 100–1 hPa',
+        unit: 'm/s',
+        heat: ['qboSing', 'qboGefs'],
+        threshold: 2,
+        levels: [10],
+        pos: 'Westerly',
+        neg: 'Easterly',
+        neutral: 'Transition',
+        description:
+            'Time–height section of the equatorial zonal wind: monthly Singapore radiosondes 70–10 hPa (10 years) and ' +
+            'GEFS zonal means 5°S–5°N, 100–1 hPa (analyses, then the 16-day ensemble mean). The QBO phases start near ' +
+            '1 hPa and descend about 1 km per month. Card value: GEFS 30 hPa.',
+    },
+    {
+        id: 'pv50',
+        group: 'atmos',
+        section: 'Stratosphere',
+        short: 'Vortex 50',
+        name: 'Lower-stratosphere vortex · 50 hPa 60°N',
+        unit: 'm/s',
+        tele: 'u50_60n',
+        threshold: 0,
+        levels: [],
+        pos: 'Westerly',
+        neg: 'Reversed',
+        neutral: 'Neutral',
+        description:
+            'Zonal-mean zonal wind at 50 hPa, 60°N (GEFS; NASA observed and 1979–2026 range). A weakening that ' +
+            'reaches down to 50 hPa is what couples a stratospheric warming to the surface.',
+    },
+    {
+        id: 't10cap',
+        group: 'atmos',
+        section: 'Stratosphere',
+        short: 'Polar cap T',
+        name: 'Polar cap temperature · 10 hPa 60–90°N',
+        unit: 'K',
+        tele: 't10cap',
+        threshold: 0,
+        levels: [],
+        pos: '',
+        neg: '',
+        neutral: '',
+        description:
+            'Area-mean temperature at 10 hPa north of 60°N (GEFS; NASA observed and 1979–2026 range). A rise of ' +
+            '30–50 K in a few days marks a sudden stratospheric warming.',
+    },
+    {
+        id: 'wave1',
+        group: 'atmos',
+        section: 'Stratosphere',
+        short: 'Wave 1',
+        name: 'Planetary wave 1 · 10 hPa height, 60°N',
+        unit: 'm',
+        tele: 'z10w1',
+        threshold: 0,
+        levels: [],
+        pos: '',
+        neg: '',
+        neutral: '',
+        description:
+            'Amplitude of the zonal wave-1 component of 10 hPa geopotential height at 60°N (GEFS). Large wave 1 ' +
+            'displaces the vortex off the pole (displacement events).',
+    },
+    {
+        id: 'wave2',
+        group: 'atmos',
+        section: 'Stratosphere',
+        short: 'Wave 2',
+        name: 'Planetary wave 2 · 10 hPa height, 60°N',
+        unit: 'm',
+        tele: 'z10w2',
+        threshold: 0,
+        levels: [],
+        pos: '',
+        neg: '',
+        neutral: '',
+        description:
+            'Amplitude of the zonal wave-2 component of 10 hPa geopotential height at 60°N (GEFS). Large wave 2 ' +
+            'stretches and can split the vortex.',
+    },
+    {
+        id: 'vt100',
+        group: 'atmos',
+        section: 'Stratosphere',
+        short: 'Heat flux',
+        name: 'Wave activity · 100 hPa heat flux, 45–75°N',
+        unit: 'K m/s',
+        tele: 'vt100',
+        threshold: 0,
+        levels: [],
+        pos: '',
+        neg: '',
+        neutral: '',
+        description:
+            '45-day mean eddy heat flux [v*T*] at 100 hPa, 45–75°N: the upward flux of planetary-wave activity ' +
+            'into the stratosphere (the vertical Eliassen–Palm flux). Sustained high values weaken the vortex ' +
+            '(GEFS: analyses, then each member; NASA observed and 1979–2026 range).',
     },
     {
         id: 'aam',
@@ -684,8 +891,9 @@ export const MODES: ModeDef[] = [
         neg: 'Negative AAM',
         neutral: 'Near normal',
         description:
-            'Global relative AAM anomaly (westerly momentum of the whole atmosphere, 1000–10 hPa). High AAM is ' +
-            'El Niño-like (strong subtropical jets). Lines at ±1σ, ±2σ.',
+            'Global relative AAM anomaly (westerly momentum of the whole atmosphere): GEFS 1000–10 hPa, anomaly vs ' +
+            'NASA MERRA-2 1991–2020 after a GEFS − MERRA-2 offset fitted over 2025–26. NASA observed AAM overlaid. ' +
+            'High AAM is El Niño-like (strong subtropical jets). Lines at ±1σ, ±2σ.',
     },
     {
         id: 'mjo',
@@ -710,7 +918,7 @@ export const MODE_BY_ID: Record<string, ModeDef> = Object.fromEntries(MODES.map(
 export type Phase = 'pos' | 'neg' | 'neutral';
 
 export const phaseOf = (mode: ModeDef, v: Num): Phase =>
-    v === null || !Number.isFinite(v)
+    v === null || !Number.isFinite(v) || (!mode.pos && !mode.neg)
         ? 'neutral'
         : mode.threshold === 0
           ? v >= 0
@@ -832,7 +1040,37 @@ export interface ModeSeries {
     latestCdas: Point | null;
     /** MJO phase per label (MJO only) */
     mjoPhase?: Record<string, number>;
+    /** heatmaps (Hovmöller / time-height) */
+    heat?: HeatSpec[];
 }
+
+/** Mean of the latest analysed row of a heatmap over y in [y0, y1] */
+function heatSummary(h: HeatSpec | undefined, y0: number, y1: number): Point | null {
+    if (!h || !h.times.length) {
+        return null;
+    }
+    let i = h.times.length - 1;
+    if (h.forecastFrom) {
+        const k = h.times.indexOf(h.forecastFrom);
+        if (k > 0) {
+            i = k - 1;
+        }
+    }
+    const vals = h.ys
+        .map((y, j) => (y >= y0 && y <= y1 ? h.values[i][j] : null))
+        .filter((v): v is number => v !== null && Number.isFinite(v));
+    if (!vals.length) {
+        return null;
+    }
+    const label = h.times[i];
+    return { t: timeOf(label), label, v: vals.reduce((a, b) => a + b, 0) / vals.length };
+}
+
+const HEAT_SUMMARY: Record<string, [string, number, number]> = {
+    kelvin: ['kelvin', 180, 260],
+    wwb: ['wwb', 130, 180],
+    qbop: ['qboGefs', 30, 30],
+};
 
 const toPoints = (labels: string[], values: Num[]): Point[] =>
     labels
@@ -904,10 +1142,44 @@ export function seriesFor(data: ModesData, mode: ModeDef, mjo: MjoData | null = 
         };
     }
 
+    if (mode.heat) {
+        const heat = mode.heat.map(k => data.hov?.[k]).filter((h): h is HeatSpec => !!h);
+        const sum = HEAT_SUMMARY[mode.id];
+        const latest = sum ? heatSummary(data.hov?.[sum[0]], sum[1], sum[2]) : null;
+        return {
+            ...base,
+            freq: 'daily',
+            obs: [],
+            obsSource: heat.map(h => h.source).join('; '),
+            daily: [],
+            overlays: [],
+            forecast: null,
+            latest,
+            heat,
+        };
+    }
+
     if (mode.tele) {
         const tele = data.tele[mode.tele];
         const obs = tele ? toPoints(tele.obs.dates, tele.obs.values) : [];
         const lines = [...overlays];
+        if (tele?.reference?.dates.length) {
+            lines.push({ name: tele.reference.name, points: toPoints(tele.reference.dates, tele.reference.values), color: '#ffd166' });
+        }
+        if (tele?.refForecast?.dates.length) {
+            lines.push({
+                name: tele.refForecast.name,
+                points: toPoints(tele.refForecast.dates, tele.refForecast.values),
+                color: '#ffd166',
+                dash: '4 3',
+            });
+        }
+        if (tele?.climBand?.dates.length) {
+            const b = tele.climBand;
+            lines.push({ name: 'Climatology mean (NASA)', points: toPoints(b.dates, b.mean), color: '#9aa3ad', dash: '2 3' });
+            lines.push({ name: 'Climatology 10 %', points: toPoints(b.dates, b.p10), color: '#6b7480', dash: '1 3' });
+            lines.push({ name: 'Climatology 90 %', points: toPoints(b.dates, b.p90), color: '#6b7480', dash: '1 3' });
+        }
         if (tele?.climMonthly && obs.length) {
             // monthly climatology as a smooth dashed line over the plotted period
             const pts: Point[] = [];

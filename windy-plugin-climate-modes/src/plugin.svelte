@@ -87,8 +87,9 @@
                 week {lastDate(data.weekly?.abs?.dates)}. Anomalies vs 1991–2020. CDAS runs ~0.5 °C cooler than OISST in the
                 east Pacific. Click a row for its graph.
             </div>
-        {:else}
-            {#each sections as sec}
+        {/if}
+        {#if tab !== 'enso' || sections.some(sec => sec.title)}
+            {#each sections.filter(sec => tab !== 'enso' || sec.title) as sec}
                 {#if sec.title}<div class="section size-xs">{sec.title}</div>{/if}
                 <div class="grid">
                     {#each sec.items as s (s.mode.id)}
@@ -158,6 +159,12 @@
 
                 {#if m.mjo && !mjo}
                     <div class="cm-msg size-s">MJO data could not be loaded from the MJO plugin's feed.</div>
+                {:else if s.heat}
+                    {#each s.heat as h (h.name)}
+                        <Heatmap spec={h} />
+                    {:else}
+                        <div class="cm-msg size-s">No data for this diagnostic in the current data file.</div>
+                    {/each}
                 {:else}
                     <div class="hist size-xs">
                         History
@@ -212,6 +219,7 @@
                     </div>
                 {/if}
 
+                {#if !s.heat}
                 <div class="opts size-s">
                     {#if s.forecast}
                         <label><input type="checkbox" bind:checked={showMean} /> Ensemble mean</label>
@@ -251,6 +259,7 @@
                     {/if}
                     {#if s.freq === 'daily' && syncTimeline}<span><i style:background="#36e0ff" /> Windy time</span>{/if}
                 </div>
+                {/if}
 
                 {#if m.mjo}
                     <button class="linkbtn" on:click={() => bcast.emit('rqstOpen', 'windy-plugin-mjo')}>Open the MJO plugin</button>
@@ -259,7 +268,7 @@
                 <div class="desc size-xs">{m.description}</div>
 
                 <div class="foot size-xxs">
-                    Observed: {s.obsSource}{#if s.daily.length}; daily: NOAA OISST v2.1 and NCEP CDAS SST{/if}.
+                    {s.heat ? "Data" : "Observed"}: {s.obsSource}{#if s.daily.length}; daily: NOAA OISST v2.1 and NCEP CDAS SST{/if}.
                     {#if s.forecast}
                         Forecast: {s.forecast.model}, {s.forecast.members.length} members, init {s.forecast.init.replace('T', ' ')}
                         ({s.forecast.source}).
@@ -318,6 +327,7 @@
         strengthOf,
     } from './modes';
     import config from './pluginConfig';
+    import Heatmap from './Heatmap.svelte';
 
     import type { MapSource } from './mapLayer';
     import type { Group, MapLayerId, MjoData, ModeSeries, ModesData } from './modes';
@@ -482,6 +492,9 @@
             pmm: v.pmm_vs_vimont ? `PMM vs Chiang & Vimont 1950–2026: r = ${v.pmm_vs_vimont}.` : '',
             ipo: v.tpi_vs_psl ? `TPI vs NOAA PSL 1950–2025: r = ${v.tpi_vs_psl}.` : '',
             amo: v.amo_vs_psl ? `vs PSL (Enfield) AMO 1950–2023: r = ${v.amo_vs_psl}.` : '',
+            aam: v.aam_vs_nasa
+                ? `GEFS analyses vs NASA AAM, last ${v.aam_n_nasa} days: r = ${v.aam_vs_nasa}, mean difference ${v.aam_bias_nasa}.`
+                : '',
         };
         return note[id] || '';
     }

@@ -11,15 +11,23 @@ series, daily OISST / CDAS lines, CFSv2 or GEFS ensemble members, spread and mea
 **ENSO** – official RONI and ONI (NOAA CPC, ERSSTv6), Peru's ICEN (computed), and a readings
 table of Niño 1+2 / 3 / 3.4 / 4 and relative Niño 3.4 from five sources: OISST (7-day mean),
 CDAS SST (latest day, runs cooler than OISST), CPC weekly OISST, CPC monthly OISST and ERSSTv6.
+*Ocean dynamics*: warm water volume (PMEL), equatorial 0–300 m heat content (CPC GODAS), a
+Kelvin-wave Hovmöller (GODAS pentads, 0–300 m, 2°S–2°N) and a westerly-wind-burst Hovmöller
+(GEFS 850 hPa zonal wind anomaly, 5°S–5°N, with the 16-day ensemble-mean forecast).
 
 **Ocean modes** – Indian Ocean: IOD, IOBM, Ningaloo Niño, SIOD · Atlantic: Atlantic Niño, AMM,
 Benguela Niño, Dakar Niño, SASD, AMO · Pacific: PDO, IPO (TPI), NPGO, PMM, SPMM region,
 California Niño, Chile Niño. Daily OISST / CDAS, monthly ERSSTv6, CFSv2 9-month forecast;
 official series overlaid where published (NCEI PDO, PSL TPI, Vimont PMM / AMM, NPGO).
 
-**Atmosphere** – AO, NAO, PNA, SAM (CPC daily + GEFS), SOI and equatorial SOI (CPC), QBO
-(GEFS 50 hPa daily + CPC 50 / 30 hPa monthly), stratospheric polar vortex (10 hPa 60°N, GEFS),
-AAM (GEFS), MJO amplitude (from the MJO plugin's feed).
+**Atmosphere** – AO, NAO, PNA, SAM (CPC daily + GEFS), SOI and equatorial SOI (CPC), AAM (GEFS,
+with NASA's observed AAM), MJO amplitude (from the MJO plugin's feed).
+*Stratosphere*: QBO at 50 hPa (GEFS daily + CPC 50 / 30 hPa monthly) and a QBO time–height
+section (Singapore radiosondes 70–10 hPa monthly, GEFS 100–1 hPa daily + forecast); polar vortex
+at 10 and 50 hPa, 60°N; 10 hPa polar-cap temperature; wave-1 and wave-2 amplitude of 10 hPa
+height at 60°N; 45-day mean 100 hPa heat flux 45–75°N. GEFS members are drawn over NASA's
+observed series (MERRA-2 / GEOS-FP), its GEOS-FP forecast and its 1979–2026 climatology
+(mean, 10–90 %).
 
 **Map** – regional boxes coloured by SST anomaly (ENSO regions, IOD & Atlantic Niño, coastal
 Niños, subtropical dipoles), from OISST 7-day, CDAS latest, ERSSTv6 month or a CFSv2 forecast
@@ -50,10 +58,20 @@ images), so a small pipeline turns them into one `modes.json` on GitHub Pages.
   cold-tongue index, as in Chiang & Vimont (2004), after removing the 60°S–60°N mean so the warming trend does not leak in (otherwise recent values ran ~+2 too high).
 - **AMO** uses the Trenberth & Shea (2006) definition: North Atlantic 0–60°N minus the
   60°S–60°N mean, which removes the global warming trend without arbitrary detrending.
-- **AAM** = (2πa³/g) ∫∫ [u] cos²φ dφ dp on the 12 GEFS pressure levels; anomaly vs the
-  NCEP/NCAR R1 1991–2020 monthly climatology (smoothed to a daily cycle) after a fixed
-  GEFS−R1 offset fitted over Jan–Mar 2026 (`pipeline/calibrate_aam.py`; r = 0.98, offset
-  −0.12×10²⁵ kg m² s⁻¹). Lines at ±1σ = 1.2×10²⁵ (Weickmann & Berry).
+- **AAM** = (2πa³/g) ∫∫ [u] cos²φ dφ dp on the 12 GEFS pressure levels; anomaly vs NASA's
+  MERRA-2 1991–2020 daily climatology (mean + 4 harmonics) after a fixed GEFS − MERRA-2
+  offset of −0.185×10²⁵ kg m² s⁻¹, fitted on 224 days in Jan 2025 – Nov 2026
+  (`pipeline/calibrate_aam.py`; r = 0.993, residual 0.26×10²⁵ ≈ 0.2σ). A single offset
+  predicted a held-out year better than offset + slope or seasonal terms. Lines at
+  ±1σ = 1.23×10²⁵ (MERRA-2). NASA's observed AAM (MERRA-2, then GEOS-FP adjusted to
+  MERRA-2 over the last year) is overlaid, and each run reports the GEFS-vs-NASA agreement.
+- **Stratosphere**: each GEFS file is reduced to zonal-mean u (QBO 5°S–5°N at 100–1 hPa from
+  the pgrb2a + pgrb2b files; 60°N at 10 and 50 hPa), 60–90°N mean T at 10 hPa, the wave-1 / 2
+  amplitude of 10 hPa height at 60°N and [v*T*] at 100 hPa (45–75°N, then a 45-day mean as
+  NASA plots it). A wind reversal at 10 hPa, 60°N is the standard major-SSW definition
+  (Charlton & Polvani 2007).
+- **Westerly wind bursts**: 850 hPa u, 5°S–5°N, 2.5° longitudes, anomaly vs the NCEP/NCAR R1
+  1991–2020 monthly climatology (mean + 2 harmonics per longitude).
 
 **Verification** (`pipeline/calibrate.py`, values also shown in the plugin):
 
@@ -115,9 +133,10 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 | --- | --- |
 | `pipeline/modes_pipeline.py` | daily job → `modes.json` |
 | `pipeline/sst_indices.py` | index regions and formulas (shared by obs and forecasts) |
-| `pipeline/aam.py` | GEFS relative AAM |
+| `pipeline/aam.py` | GEFS AAM, QBO profile, vortex, waves, heat flux, 850 hPa wind; NASA references |
+| `pipeline/ocean_dyn.py` | WWV, heat content, GODAS Kelvin-wave section, Singapore QBO |
 | `pipeline/calibrate.py` | fits `patterns.json` (PDO, PMM) and validates all SST indices (run once) |
-| `pipeline/calibrate_aam.py` | fits `aam_calibration.json` (run once) |
+| `pipeline/calibrate_aam.py` | fits `aam_calibration.json`: AAM climatology / offset vs NASA MERRA-2, 850 hPa wind climatology (run once) |
 
 ## Data sources & credits
 
@@ -127,6 +146,9 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 - NOAA **CPC** AO, NAO, PNA and AAO indices and their GEFS forecasts
 - NOAA **GEFS** via the [NOAA Open Data Dissemination program on AWS](https://registry.opendata.aws/noaa-gefs/)
 - NCEP/NCAR Reanalysis 1 climatology, NOAA PSL
+- **NASA GSFC** AAM series (MERRA-2, GEOS-FP) and **NASA Ozone Watch** stratosphere series
+- NOAA **PMEL** warm water volume; NOAA **CPC GODAS** heat content and equatorial section
+- **FU Berlin / KIT** QBO data (Singapore radiosondes)
 - Reference indices: CPC ONI, NCEI PDO, D. Vimont's PMM, PSL DMI / AMO
 - Chiang & Vimont (2004) *J. Climate* 17, 4143; Trenberth & Shea (2006) *GRL* 33, L12704;
   Saji et al. (1999) *Nature* 401, 360; Weickmann & Berry (2007) *MWR* 135, 2075
@@ -137,6 +159,10 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 
 ## Changelog
 
+- **2.1.0** (Dec 2026): ENSO ocean dynamics (WWV, heat content, Kelvin-wave and westerly-wind-burst
+  Hovmöllers); QBO time–height section; stratosphere diagnostics (50 hPa vortex, polar-cap
+  temperature, wave 1 / 2, 100 hPa heat flux) with NASA observed series and climatology; AAM
+  re-based on NASA MERRA-2 with a 224-day GEFS offset fit and NASA AAM overlaid.
 - **2.0.1** (Dec 2026): code licensed GPL-3.0-or-later; data terms listed in `DATA-SOURCES.md`; panel scroll fix; data loader ignores stale saved URLs.
 - **2.0.0** (Dec 2026): ENSO / Ocean / Atmosphere tabs, RONI headline on ERSST v6, OISST / CDAS / CPC readings, ~30 modes, 6-hourly data.
 - **1.0.0** (Oct 2026): first release: ENSO, IOD and Atlantic Niño on the map; AO, NAO, PNA, SAM, AAM, PDO, AMO, PMM graphs.
