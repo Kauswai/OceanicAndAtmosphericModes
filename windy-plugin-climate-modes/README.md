@@ -112,7 +112,7 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 
 ## Data sources & credits
 
-- NOAA **OISST v2.1** and **ERSSTv5**, via NOAA PSL
+- NOAA **OISST v2.1** and **ERSST v6**, via NOAA PSL; CDAS SST from NCEP
 - **NCEP CFSv2** and the **North American Multi-Model Ensemble** (CanESM5, GEM5.2-NEMO,
   NASA GEOS-S2S, NCAR CESM1 / CCSM4), real-time anomalies from NOAA CPC
 - NOAA **CPC** AO, NAO, PNA and AAO indices and their GEFS forecasts
@@ -125,3 +125,8 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 `modes.json`: `daily {dates, series{nino34,…,dmi,atl3}}`, `monthly {months, series, official}`,
 `seasonal {init, months, members{key: [member][lead]}, mean, models{model: {key: [lead]}}}`,
 `tele {ao|nao|pna|sam|aam: {obs {dates, values}, forecast {init, dates, members, mean}}}`.
+
+## License
+
+Code: [GPL-3.0](../LICENSE). Data: each provider's own terms, listed in
+[DATA-SOURCES.md](../DATA-SOURCES.md).
