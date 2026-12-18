@@ -21,6 +21,6 @@ loads the latest build from GitHub Pages each time. A push to the plugin source 
 ## License
 
 The code (plugin, data pipeline, workflows) is licensed under the
-[GNU General Public License v3.0](LICENSE). The data it downloads from NOAA and other
+[GNU General Public License v3.0 or later](LICENSE), © 2026 Kauswai. The data it downloads from NOAA and other
 providers is **not** covered by the GPL and stays under each provider's own terms. See
 [DATA-SOURCES.md](DATA-SOURCES.md) for the list and their terms.

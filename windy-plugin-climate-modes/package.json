@@ -1,6 +1,6 @@
 {
     "name": "windy-plugin-climate-modes",
-    "version": "1.0.0",
+    "version": "2.0.1",
     "description": "Windy plugin: ENSO, IOD and Atlantic Niño on the map plus AO, NAO, PNA, SAM, AAM, AMO, PDO and PMM with ensemble forecasts",
     "main": "dist/plugin.min.js",
     "type": "module",
@@ -25,7 +25,7 @@
         "pmm"
     ],
     "author": "Kauswai",
-    "license": "GPL-3.0-only",
+    "license": "GPL-3.0-or-later",
     "homepage": "https://docs.windy-plugins.com/",
     "dependencies": {
         "@windycom/plugin-devtools": "^3.0.3"

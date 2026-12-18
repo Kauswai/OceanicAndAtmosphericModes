@@ -126,7 +126,13 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 `seasonal {init, months, members{key: [member][lead]}, mean, models{model: {key: [lead]}}}`,
 `tele {ao|nao|pna|sam|aam: {obs {dates, values}, forecast {init, dates, members, mean}}}`.
 
+## Changelog
+
+- **2.0.1** (Dec 2026): code licensed GPL-3.0-or-later; data terms listed in `DATA-SOURCES.md`; panel scroll fix; data loader ignores stale saved URLs.
+- **2.0.0** (Dec 2026): ENSO / Ocean / Atmosphere tabs, RONI headline on ERSST v6, OISST / CDAS / CPC readings, ~30 modes, 6-hourly data.
+- **1.0.0** (Oct 2026): first release: ENSO, IOD and Atlantic Niño on the map; AO, NAO, PNA, SAM, AAM, PDO, AMO, PMM graphs.
+
 ## License
 
-Code: [GPL-3.0](../LICENSE). Data: each provider's own terms, listed in
+Code: © 2026 Kauswai, [GPL-3.0-or-later](../LICENSE). Data: each provider's own terms, listed in
 [DATA-SOURCES.md](../DATA-SOURCES.md).
