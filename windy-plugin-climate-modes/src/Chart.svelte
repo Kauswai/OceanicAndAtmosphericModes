@@ -38,10 +38,12 @@
                 <line class="lvl lvl--pos" x1={ML} x2={VW - MR} y1={y(lv)} y2={y(lv)} />
                 <line class="lvl lvl--neg" x1={ML} x2={VW - MR} y1={y(-lv)} y2={y(-lv)} />
             {/each}
-            <line class="zero" x1={ML} x2={VW - MR} y1={y(0)} y2={y(0)} />
+            {#if !series.mode.absolute}
+                <line class="zero" x1={ML} x2={VW - MR} y1={y(0)} y2={y(0)} />
+            {/if}
 
             <!-- observed record, filled red above / blue below zero -->
-            {#if obsArea}
+            {#if obsArea && !series.mode.absolute}
                 <path class="fill-pos" d={obsArea} clip-path="url(#{uid}-above)" />
                 <path class="fill-neg" d={obsArea} clip-path="url(#{uid}-below)" />
             {/if}
@@ -210,7 +212,7 @@
         showMembers || showSpread,
     );
     function computeDomain(s: ModeSeries, obs: Point[], daily: Point[], withMembers: boolean): [number, number] {
-        const vals: number[] = [s.mode.threshold, -s.mode.threshold];
+        const vals: number[] = s.mode.absolute ? [] : [s.mode.threshold, -s.mode.threshold];
         obs.forEach(p => vals.push(p.v));
         daily.forEach(p => vals.push(p.v));
         if (s.forecast) {

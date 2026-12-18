@@ -103,7 +103,7 @@
                             title="{s.mode.name}{h.label ? ` · ${h.source} ${h.label}` : ''}"
                         >
                             <div class="osc__name">{s.mode.short}</div>
-                            <div class="osc__val">{fmt(h.v, Math.abs(h.v || 0) >= 10 ? 0 : s.mode.id === 'pmm' ? 1 : 2)}</div>
+                            <div class="osc__val">{fmtMode(s.mode, h.v, Math.abs(h.v || 0) >= 10 ? 0 : s.mode.id === 'pmm' ? 1 : 2)}</div>
                             <div class="osc__trend">{trend(s) || ' '}</div>
                         </button>
                     {/each}
@@ -148,7 +148,7 @@
                         <div class="size-xs muted">
                             {#if s.latest}
                                 Latest {s.freq === 'monthly' ? formatMonth(s.latest.label) : formatDay(s.latest.label)}:
-                                <b>{fmt(s.latest.v)} {m.unit}</b> · {phaseLabel(m, s.latest.v)}
+                                <b>{fmtMode(m, s.latest.v)} {m.unit}</b> · {phaseLabel(m, s.latest.v)}
                             {/if}
                             {#if s.latestWeek} · OISST 7-day {fmt(s.latestWeek.v)}{/if}
                             {#if s.latestCdas} · CDAS {formatDay(s.latestCdas.label)} {fmt(s.latestCdas.v)}{/if}
@@ -197,7 +197,7 @@
                         <div class="probs__title size-xs">
                             {s.freq === 'monthly' ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])}
                             ({s.freq === 'monthly' ? `lead ${step}` : `day +${step}`}) · {fc.members.length}
-                            {fc.model} members · mean <b>{fmt(fc.mean[step])}</b>
+                            {fc.model} members · mean <b>{fmtMode(s.mode, fc.mean[step])}</b>
                         </div>
                         <div class="probs__bar">
                             <div class="probs__neg" style:width="{sh.neg * 100}%">{#if sh.neg >= 0.12}{Math.round(sh.neg * 100)}%{/if}</div>
@@ -325,6 +325,7 @@
         seriesFor,
         setDataUrl,
         strengthOf,
+        fmtMode,
     } from './modes';
     import config from './pluginConfig';
     import Heatmap from './Heatmap.svelte';
@@ -476,7 +477,7 @@
             s.freq === 'monthly'
                 ? new Date(`${fc.labels[k]}-15T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })
                 : `d+${k}`;
-        return `→ ${fmt(v, Math.abs(v) >= 10 ? 0 : 1)} ${when}`;
+        return `→ ${fmtMode(s.mode, v, Math.abs(v) >= 10 ? 0 : 1)} ${when}`;
     }
 
     function validationNote(id: string): string {

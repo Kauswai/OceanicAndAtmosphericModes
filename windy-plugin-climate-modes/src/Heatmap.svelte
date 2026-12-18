@@ -23,6 +23,7 @@
 </div>
 
 <script lang="ts">
+    import { onMount } from 'svelte';
     import { anomalyColor, formatDay, formatMonth } from './modes';
     import type { HeatSpec, Num } from './modes';
 
@@ -95,7 +96,7 @@
         return l === 0 ? '0' : Math.abs(l) === 180 ? '180' : `${Math.abs(l)}${l > 0 ? 'E' : 'W'}`;
     }
 
-    function draw(w: number, s: HeatSpec) {
+    function draw(w: number, s: HeatSpec, _c?: HTMLCanvasElement) {
         if (!canvas || !s.times.length || w < 50) {
             return;
         }
@@ -285,7 +286,13 @@
         return best;
     }
 
-    $: draw(width, spec);
+    $: draw(width, spec, canvas);
+    onMount(() => {
+        draw(width, spec, canvas);
+        const ro = new ResizeObserver(() => draw(canvas?.parentElement?.clientWidth || width, spec, canvas));
+        canvas && ro.observe(canvas.parentElement!);
+        return () => ro.disconnect();
+    });
 </script>
 
 <style lang="less">

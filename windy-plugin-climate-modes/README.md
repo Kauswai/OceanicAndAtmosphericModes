@@ -159,6 +159,8 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 
 ## Changelog
 
+- **2.1.1** (Dec 2026): heatmaps (Kelvin waves, wind bursts, QBO profile) now draw when first
+  opened; polar-cap temperature and wave amplitudes use their own value range instead of starting at 0.
 - **2.1.0** (Dec 2026): ENSO ocean dynamics (WWV, heat content, Kelvin-wave and westerly-wind-burst
   Hovmöllers); QBO time–height section; stratosphere diagnostics (50 hPa vortex, polar-cap
   temperature, wave 1 / 2, 100 hPa heat flux) with NASA observed series and climatology; AAM

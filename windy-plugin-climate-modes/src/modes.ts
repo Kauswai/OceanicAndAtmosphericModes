@@ -107,6 +107,8 @@ export interface ModeDef {
     short: string;
     name: string;
     unit: string;
+    /** values far from zero (e.g. temperature in K): no zero line, fill or zero in the y range */
+    absolute?: boolean;
     threshold: number;
     levels: number[];
     pos: string;
@@ -817,6 +819,7 @@ export const MODES: ModeDef[] = [
         name: 'Polar cap temperature · 10 hPa 60–90°N',
         unit: 'K',
         tele: 't10cap',
+        absolute: true,
         threshold: 0,
         levels: [],
         pos: '',
@@ -834,6 +837,7 @@ export const MODES: ModeDef[] = [
         name: 'Planetary wave 1 · 10 hPa height, 60°N',
         unit: 'm',
         tele: 'z10w1',
+        absolute: true,
         threshold: 0,
         levels: [],
         pos: '',
@@ -851,6 +855,7 @@ export const MODES: ModeDef[] = [
         name: 'Planetary wave 2 · 10 hPa height, 60°N',
         unit: 'm',
         tele: 'z10w2',
+        absolute: true,
         threshold: 0,
         levels: [],
         pos: '',
@@ -970,6 +975,12 @@ export const fmt = (v: Num | undefined, nd = 2): string =>
     v === null || v === undefined || !Number.isFinite(v)
         ? '–'
         : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(nd)}`;
+
+/** like fmt, without the plus sign for absolute quantities (K, m) */
+export const fmtMode = (m: ModeDef, v: Num | undefined, nd = 2): string => {
+    const t = fmt(v, nd);
+    return m.absolute ? t.replace(/^\+/, '') : t;
+};
 
 export const formatDay = (iso: string): string => {
     const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
