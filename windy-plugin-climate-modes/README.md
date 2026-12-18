@@ -28,20 +28,20 @@ month. Data refreshes every 6 hours; the plugin re-checks every 15 minutes while
 ## How it works
 
 ```
-┌──────────────── GitHub Actions (twice daily) ──────────────┐       ┌──── windy.com ──────────┐
+┌─────────────── GitHub Actions (every 6 hours) ─────────────┐       ┌──── windy.com ──────────┐
 │ pipeline/modes_pipeline.py                                  │       │ windy-plugin-climate-   │
-│  • NOAA OISST v2.1 daily anomalies (PSL OPeNDAP)            │       │ modes                   │
-│  • NOAA ERSSTv5 monthly SST (PSL)                           │──────▶│  fetch modes.json       │
+│  • NOAA OISST v2.1 + CDAS daily SST (AWS / NOMADS)          │       │ modes                   │
+│  • NOAA ERSST v6 monthly SST (PSL)                          │──────▶│  fetch modes.json       │
 │  • NCEP CFSv2 + NMME real-time anomalies (CPC FTP)          │ Pages │  cards / graphs         │
-│  • CPC AO/NAO/PNA/AAO observed + GEFS forecasts             │ (CORS)│  map boxes & labels     │
-│  • GEFS U-wind, 12 levels → AAM (AWS open data)             │       │                         │
+│  • CPC indices (ONI, RONI, SOI, QBO, AO/NAO/PNA/AAO + GEFS) │ (CORS)│  map boxes & labels     │
+│  • GEFS U-wind → AAM, QBO, polar vortex (AWS open data)     │       │                         │
 └─────────────────────────────────────────────────────────────┘       └─────────────────────────┘
 ```
 
 None of these servers send CORS headers (and most forecasts are only published as
-images), so a small pipeline turns them into one ~100 kB `modes.json` on GitHub Pages.
+images), so a small pipeline turns them into one `modes.json` on GitHub Pages.
 
-- **SST indices** are computed identically from ERSSTv5 (observed) and from every CFSv2
+- **SST indices** are computed identically from ERSST v6 (observed) and from every CFSv2
   member (NMME anomalies vs the model's own 1991–2020 hindcasts), on the ERSST 2° grid.
   Points that are ice-covered in the climatology are left out (model skin temperature over
   ice is not SST).
@@ -59,11 +59,17 @@ images), so a small pipeline turns them into one ~100 kB `modes.json` on GitHub 
 
 | Index | Compared with | r |
 | --- | --- | --- |
-| Niño 3.4 (3-month mean) | CPC ONI 1982–2025 | 0.993 |
-| PDO | NCEI ERSSTv5 PDO 1950–2026 | 0.981 |
-| PMM | Chiang & Vimont PMM SST 1950–2026 | 0.932 (0.951 since 2000) |
-| DMI | HadISST DMI (PSL) 1982–2025 | 0.822 (different SST analysis) |
-| AMO | PSL (Enfield, Kaplan SST, detrended) 1950–2023 | 0.783 (different definition) |
+| Niño 3.4 (3-month mean) | CPC ONI 1982–2025 | 0.995 |
+| Relative Niño 3.4 | CPC RONI 1982–2025 | 0.999 |
+| IPO (TPI) | PSL TPI | 0.992 |
+| PDO | NCEI PDO 1950–2026 | 0.953 (0.961 since 2000) |
+| PMM | Chiang & Vimont PMM SST 1950–2026 | 0.921 (0.936 since 2000) |
+| DMI | HadISST DMI (PSL) 1982–2025 | 0.903 (different SST analysis) |
+| AMO | PSL (Enfield, Kaplan SST, detrended) 1950–2023 | 0.785 (different definition) |
+
+These correlations show the indices reproduce the official series. They say nothing about
+how well CFSv2 or GEFS *forecast* them; for that see CPC's
+[NMME skill pages](https://www.cpc.ncep.noaa.gov/products/NMME/).
 
 ## Setup
 
@@ -74,8 +80,10 @@ The workflows live at the repository root (`.github/workflows/`) and run inside
 
 1. The repository must be **public** (GitHub Pages on free accounts needs that).
 2. *Settings → Pages → Build and deployment → Source: **GitHub Actions***.
-3. *Actions → update-modes-data → Run workflow* (it then runs daily at 07:10 and 14:30 UTC).
-   The first run downloads ~1.5 GB (GEFS, ERSST, NMME), ~10–15 min; later runs use the cache.
+3. *Actions → update-modes-data → Run workflow* (it then runs every 6 hours, at about 01:10, 07:10, 13:10 and 19:10 UTC, plus 14:40 UTC).
+   GitHub often starts scheduled runs late.
+   The first run downloads several GB (180 days of OISST / CDAS, GEFS, ERSST, NMME) and takes
+   up to an hour; later runs use the cache.
 4. The data is then at <https://kauswai.github.io/OceanicAndAtmosphericModes/modes.json>, which is already
    the plugin's `DEFAULT_DATA_URL` ([src/modes.ts](src/modes.ts)). It can be changed in the
    plugin under *Data source*.
@@ -90,8 +98,9 @@ npm start         # serves https://localhost:9998/plugin.js (+ modes.json)
 
 Open <https://localhost:9998/plugin.js> once and accept the self-signed certificate, then go
 to <https://www.windy.com/developer-mode> and load `https://localhost:9998/plugin.js`.
-Without a configured data URL the plugin falls back to `https://localhost:9998/modes.json`.
-`python pipeline/modes_pipeline.py --skip-aam` skips the slow GEFS AAM part.
+The plugin reads the published data by default; set *Data source* to
+`https://localhost:9998/modes.json` to test a local build.
+`python pipeline/modes_pipeline.py --skip-gefs` skips the slow GEFS part (AAM, QBO, vortex).
 
 On Windows use `npm run build:win` instead of `npm run build`.
 
