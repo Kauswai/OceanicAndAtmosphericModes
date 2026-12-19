@@ -255,21 +255,25 @@
                     {/if}
                 </div>
 
-                <div class="legend size-xs">
+                <div class="cm-legend size-xs">
                     <span><i style:background="#fff" /> {s.freq === 'monthly' && !m.primaryOfficial ? 'ERSSTv6 monthly' : 'observed'}</span>
                     {#if showDaily}
                         {#each s.daily as ln}<span><i style:background={ln.color} /> {ln.name}</span>{/each}
                     {/if}
-                    {#if s.forecast}
+                    {#if s.forecast && showMean}
                         <span><i style:background="#ffd166" /> ensemble mean</span>
-                        <span><i style:background="#ff9f43" style:opacity="0.6" /> members / spread</span>
+                    {/if}
+                    {#if s.forecast && (showMembers || showSpread)}
+                        <span><i style:background="#ff9f43" style:opacity="0.6" />
+                            {showMembers && showSpread ? 'members / spread' : showMembers ? 'members' : '10–90 % spread'}
+                        </span>
                     {/if}
                     {#if showOfficial}
-                        {#each s.overlays as ln}<span><i class="dash" style:border-color={ln.color} /> {ln.name}</span>{/each}
+                        {#each s.overlays as ln}<span><i class="cm-dash" style:border-color={ln.color} /> {ln.name}</span>{/each}
                     {/if}
                     {#if s.freq === 'monthly' && showModels}
                         {#each s.models.filter(md => md.values.some(v => v !== null)) as md, i}
-                            <span><i class="dash" style:border-color={MODEL_COLORS[i % MODEL_COLORS.length]} /> {md.name}</span>
+                            <span><i class="cm-dash" style:border-color={MODEL_COLORS[i % MODEL_COLORS.length]} /> {md.name}</span>
                         {/each}
                     {/if}
                     {#if s.freq === 'daily' && syncTimeline}<span><i style:background="#36e0ff" /> Windy time</span>{/if}
@@ -1043,24 +1047,31 @@
             white-space: nowrap;
         }
     }
-    .legend {
+    .cm-legend {
         display: flex;
         flex-wrap: wrap;
-        gap: 3px 12px;
+        gap: 4px 12px;
         margin: 6px 0;
-        opacity: 0.85;
+        background: transparent;
+        color: inherit;
+        span {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            max-width: 100%;
+            overflow-wrap: anywhere;
+        }
         i {
-            display: inline-block;
+            flex: none;
             width: 10px;
             height: 10px;
-            margin-right: 4px;
             border-radius: 2px;
-            vertical-align: -1px;
-            &.dash {
+            box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+            &.cm-dash {
                 height: 0;
                 border-top: 2px dashed;
                 border-radius: 0;
-                vertical-align: 3px;
+                box-shadow: none;
             }
         }
     }
