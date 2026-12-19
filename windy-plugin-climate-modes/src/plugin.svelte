@@ -276,12 +276,28 @@
                     {validationNote(m.id)}
                     {#if s.forecast}Click the graph to pick a forecast {s.freq === 'monthly' ? 'month' : 'day'}.{/if}
                 </div>
+
+                {#key m.id}
+                    <Notes series={s} ctx={notesCtx} title={m.id === 'roni' ? 'ENSO behaviour' : `${m.short} behaviour`} />
+                {/key}
             </div>
         {:else}
             <div class="hint size-s">
                 {tab === 'enso' ? 'Click the RONI card or a table row' : 'Click a mode'} to show its graph with the observed record,
                 official series and ensemble forecast.
             </div>
+            {#if tab === 'enso' && byId.roni}
+                <Notes series={byId.roni} ctx={notesCtx} title="ENSO behaviour" />
+            {:else if expertList.length}
+                <section class="experts">
+                    <h3 class="experts__title">Expert commentary</h3>
+                    <div class="size-xxs muted">Latest published discussion of these modes. Click a name for its graph and notes.</div>
+                    {#each expertList as row (row.s.mode.id)}
+                        <button class="experts__mode" on:click={() => select(row.s.mode.id)}>{row.s.mode.name}</button>
+                        {#each row.items as n (n.id)}<ExpertBlock note={n} compact />{/each}
+                    {/each}
+                </section>
+            {/if}
         {/if}
     {/if}
 
@@ -328,7 +344,11 @@
         fmtMode,
     } from './modes';
     import config from './pluginConfig';
+    import ExpertBlock from './ExpertBlock.svelte';
     import Heatmap from './Heatmap.svelte';
+    import Notes from './Notes.svelte';
+    import { expertNotesFor } from './modeNotes';
+    import type { NotesContext } from './modeNotes';
 
     import type { MapSource } from './mapLayer';
     import type { Group, MapLayerId, MjoData, ModeSeries, ModesData } from './modes';
@@ -405,6 +425,13 @@
     $: selected = (selectedId && byId[selectedId]) || null;
     $: readings = data ? ensoReadings(data) : [];
     $: sections = groupSections(all, tab);
+    $: notesCtx = { data, byId, mjo } as NotesContext;
+    $: expertList = data
+        ? sections
+              .flatMap(sec => sec.items)
+              .map(sm => ({ s: sm, items: expertNotesFor(sm.mode.id, notesCtx) }))
+              .filter(row => row.items.length)
+        : [];
     $: sinceText = loadedAt ? `checked ${Math.max(0, Math.round((now - loadedAt) / 60000))} min ago` : '';
 
     $: if (layer) {
@@ -1096,5 +1123,26 @@
     }
     :global(.cm-tag--sel) {
         box-shadow: 0 0 0 2px #fff;
+    }
+    .experts {
+        margin-top: 14px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    .experts__title {
+        margin: 0;
+        font-size: 15px;
+    }
+    .experts__mode {
+        display: block;
+        margin: 12px 0 2px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: #7cc7ff;
+        font-size: 13px;
+        font-weight: bold;
+        cursor: pointer;
+        text-align: left;
     }
 </style>

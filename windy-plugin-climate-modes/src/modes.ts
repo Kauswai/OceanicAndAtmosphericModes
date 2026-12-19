@@ -42,11 +42,24 @@ export interface TeleBlock {
     forecast: { model: string; source: string; init: string; dates: string[]; members: Num[][]; mean: Num[] };
 }
 
+/** rank of the latest month in the full record (computed by the pipeline) */
+export interface RecordRank {
+    since: string;
+    latest: string;
+    hiMonth: number;
+    loMonth: number;
+    nMonth: number;
+    hiAll: number;
+    loAll: number;
+    nAll: number;
+}
+
 export interface OfficialSeries {
     name: string;
     source: string;
     months: string[];
     values: Num[];
+    record?: RecordRank;
 }
 
 /** gridded time series drawn as a heatmap (Hovmöller / time-height) */
@@ -67,7 +80,7 @@ export interface ModesData {
     generated: string;
     daily: { oisst?: DailySource; cdas?: DailySource } | null;
     weekly: { abs?: { source: string; dates: string[]; series: Record<string, Num[]> }; rel?: { source: string; dates: string[]; series: Record<string, Num[]> } };
-    monthly: { source: string; months: string[]; series: Record<string, Num[]> };
+    monthly: { source: string; months: string[]; series: Record<string, Num[]>; records?: Record<string, RecordRank> };
     official: Record<string, OfficialSeries>;
     seasonal: {
         model: string;

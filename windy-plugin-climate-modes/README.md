@@ -33,6 +33,17 @@ observed series (MERRA-2 / GEOS-FP), its GEOS-FP forecast and its 1979–2026 cl
 Niños, subtropical dipoles), from OISST 7-day, CDAS latest, ERSSTv6 month or a CFSv2 forecast
 month. Data refreshes every 6 hours; the plugin re-checks every 15 minutes while open.
 
+**Notes** (like the MJO plugin's) — under each mode's graph: what it did over the past week or
+month, its recent history (time in phase, peak, rank of the latest month in the record since
+1950), what the ensemble expects, and the physical reasons usually given for such behaviour, with
+literature sources. Below them, the latest expert commentary is quoted where an agency publishes
+one that keeps updating: NOAA CPC's ENSO Diagnostic Discussion and Monthly Ocean Briefing (bullets
+on Niño 1+2, PDO, IOD, Indian Ocean basin warming, Atlantic Niño, AMM, AMO, NAO, coastal Niños,
+warm water volume, Kelvin waves and wind bursts), the Bureau of Meteorology's Climate Driver
+Update (ENSO, IOD, SAM) and CPC's Global Tropics Hazards Outlook (MJO, from the MJO feed). The
+ENSO tab shows the ENSO notes; the Ocean and Atmosphere tabs list every mode's latest commentary.
+Commentary older than about 1.6 × its usual interval is flagged as possibly outdated.
+
 ## How it works
 
 ```
@@ -135,6 +146,7 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 | `pipeline/sst_indices.py` | index regions and formulas (shared by obs and forecasts) |
 | `pipeline/aam.py` | GEFS AAM, QBO profile, vortex, waves, heat flux, 850 hPa wind; NASA references |
 | `pipeline/ocean_dyn.py` | WWV, heat content, GODAS Kelvin-wave section, Singapore QBO |
+| `pipeline/commentary.py` | expert commentary: CPC ENSO discussion, CPC Monthly Ocean Briefing (PDF), BoM Climate Driver Update, tagged by mode |
 | `pipeline/calibrate.py` | fits `patterns.json` (PDO, PMM) and validates all SST indices (run once) |
 | `pipeline/calibrate_aam.py` | fits `aam_calibration.json`: AAM climatology / offset vs NASA MERRA-2, 850 hPa wind climatology (run once) |
 
@@ -159,6 +171,9 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 
 ## Changelog
 
+- **2.2.0** (Dec 2026): notes for every mode in the style of the MJO plugin (past week / latest,
+  recent history with record ranks since 1950, forecast, physical reasons with sources) and quoted
+  expert commentary from NOAA CPC and the Bureau of Meteorology; per-tab commentary lists.
 - **2.1.1** (Dec 2026): heatmaps (Kelvin waves, wind bursts, QBO profile) now draw when first
   opened; polar-cap temperature and wave amplitudes use their own value range instead of starting at 0.
 - **2.1.0** (Dec 2026): ENSO ocean dynamics (WWV, heat content, Kelvin-wave and westerly-wind-burst

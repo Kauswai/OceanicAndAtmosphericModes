@@ -32,6 +32,7 @@ import numpy as np
 
 import aam
 import daily_sst
+import commentary
 import ocean_dyn
 import official
 from common import download, http_get, log, rnd, utcnow, ym_str
@@ -52,6 +53,8 @@ TELE = {
 
 DAILY_DAYS = 180
 MONTHLY_MONTHS = 72
+# ranks of the latest month are computed against the record since this year
+RECORD_START = 1950
 TELE_DAYS = 180
 OFFICIAL_MONTHS = 72
 
@@ -74,19 +77,49 @@ def mask_ice(anom: np.ndarray, months: list[tuple[int, int]], clim: np.ndarray) 
 def monthly_obs(cache: Path, patterns: dict) -> tuple[dict, np.ndarray]:
     months, sst = load_ersst(cache)
     clim = climatology(months, sst)
-    sel = list(range(len(months) - MONTHLY_MONTHS, len(months)))
-    sel_months = [months[k] for k in sel]
-    anom = mask_ice(anomalies(sel_months, sst[sel], clim), sel_months, clim)
+    # indices from 1950 on: the last MONTHLY_MONTHS go to the plugin, the full record gives ranks
+    full = [k for k, (y, _) in enumerate(months) if y >= RECORD_START]
+    full_months = [months[k] for k in full]
+    anom = mask_ice(anomalies(full_months, sst[full], clim), full_months, clim)
     idx = compute_indices(anom, patterns)
+    del anom
     # Peru's ICEN: 3-month running mean of Nino 1+2 (centred; the latest month needs the next)
     n12 = idx['nino12']
     icen = np.full_like(n12, np.nan)
     icen[1:-1] = (n12[:-2] + n12[1:-1] + n12[2:]) / 3
-    series = {k: rlist(idx[k]) for k in SST_KEYS}
-    series['icen'] = rlist(icen)
-    labels = [ym_str(m) for m in sel_months]
-    log(f'ERSSTv6 monthly: {labels[0]}..{labels[-1]}')
-    return {'source': 'NOAA ERSSTv6 (monthly anomalies vs 1991-2020)', 'months': labels, 'series': series}, clim
+    idx['icen'] = icen
+    all_labels = [ym_str(m) for m in full_months]
+    records = {k: record_ranks(all_labels, idx[k]) for k in list(SST_KEYS) + ['icen']}
+    n = MONTHLY_MONTHS
+    series = {k: rlist(idx[k][-n:]) for k in list(SST_KEYS) + ['icen']}
+    labels = all_labels[-n:]
+    log(f'ERSSTv6 monthly: {labels[0]}..{labels[-1]} (ranks from {all_labels[0]})')
+    return {
+        'source': 'NOAA ERSSTv6 (monthly anomalies vs 1991-2020)',
+        'months': labels,
+        'series': series,
+        'records': {k: v for k, v in records.items() if v},
+    }, clim
+
+
+def record_ranks(labels: list[str], values) -> dict | None:
+    """Rank of the latest value among the same calendar month and among all months."""
+    vals = [(lb, float(v)) for lb, v in zip(labels, values) if v is not None and np.isfinite(v)]
+    if len(vals) < 240:
+        return None
+    lb, v = vals[-1]
+    same = [x for l, x in vals if l[5:7] == lb[5:7]]
+    allv = [x for _, x in vals]
+    return {
+        'since': vals[0][0][:4],
+        'latest': lb,
+        'hiMonth': sum(x > v for x in same) + 1,
+        'loMonth': sum(x < v for x in same) + 1,
+        'nMonth': len(same),
+        'hiAll': sum(x > v for x in allv) + 1,
+        'loAll': sum(x < v for x in allv) + 1,
+        'nAll': len(allv),
+    }
 
 
 def nmme_dirs(model: str) -> list[str]:
@@ -172,6 +205,10 @@ def official_block() -> dict:
             'months': months,
             'values': [rnd(s['values'][m]) for m in months],
         }
+        all_months = [m for m in sorted(s['values']) if m[:4] >= str(RECORD_START)]
+        rec = record_ranks(all_months, [s['values'][m] for m in all_months])
+        if rec:
+            monthly[key]['record'] = rec
     return {'monthly': monthly, 'weekly': raw['weekly']}
 
 
@@ -383,6 +420,7 @@ def run(out_path: Path, cache: Path, workers: int = 24, skip_gefs: bool = False)
             g = safe('GEFS AAM / QBO / vortex', gefs_series, cache, pool) or {}
         data['tele'].update(g.get('tele', {}))
         data['hov'].update(g.get('hov', {}))
+    data['notes'] = safe('expert commentary', commentary.build, cache) or []
     refs = safe('NASA references', nasa_references, cache) or {}
     for key, extra in refs.items():
         if data['tele'].get(key):
@@ -404,6 +442,11 @@ def run(out_path: Path, cache: Path, workers: int = 24, skip_gefs: bool = False)
                 for k, v in (old.get('hov') or {}).items():
                     if not data['hov'].get(k) and v:
                         data['hov'][k] = v
+                # commentary of a source that failed this time (e.g. a site refusing us)
+                fresh = {n['id'].rsplit('-', 1)[0] for n in data['notes']}
+                for n in old.get('notes') or []:
+                    if n['id'].rsplit('-', 1)[0] not in fresh:
+                        data['notes'].append(n)
                 for k, v in (old.get('tele') or {}).items():
                     if not data['tele'].get(k) and v:
                         data['tele'][k] = v

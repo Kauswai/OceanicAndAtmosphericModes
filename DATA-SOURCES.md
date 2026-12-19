@@ -40,6 +40,8 @@ data.
 | NOAA CPC | GODAS equatorial heat content index and pentad equatorial temperature section | [NWS disclaimer and use](https://www.weather.gov/disclaimer) |
 | NASA GSFC | Atmospheric angular momentum series (MERRA-2, GEOS-FP); Ozone Watch stratosphere series and climatologies (MERRA-2 / GEOS-FP) | [NASA data and media use](https://www.nasa.gov/nasa-brand-center/images-and-media/); credit NASA GSFC / GMAO |
 | FU Berlin / KIT | Monthly QBO zonal wind at Singapore (Canton, Gan before) | Cite Naujokat (1986), *J. Atmos. Sci.* 43, 1873, and the FU Berlin / KIT QBO data set |
+| NOAA CPC | Expert commentary quoted in the notes: ENSO Diagnostic Discussion, Monthly Ocean Briefing (global ocean monitoring), Global Tropics Hazards Outlook (via the MJO feed) | US Government work, public domain; [NWS disclaimer and use](https://www.weather.gov/disclaimer) |
+| Bureau of Meteorology (Australia) | Climate Driver Update text on ENSO, IOD and SAM, quoted in the notes | Bureau of Meteorology, © Commonwealth of Australia. Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); see the [BoM copyright notice](https://www.bom.gov.au/other/copyright.shtml) |
 | D. Vimont, UW–Madison | PMM and AMM indices | Cite Chiang & Vimont (2004), *J. Climate* 17, 4143 |
 | E. Di Lorenzo, o3d.org | NPGO index | Cite Di Lorenzo et al. (2008), *GRL* 35, L08607 |
 
