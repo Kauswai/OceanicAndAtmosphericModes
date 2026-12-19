@@ -114,13 +114,13 @@
         {#if tab !== 'atmos'}
             <div class="mapopts size-s">
                 <label><input type="checkbox" bind:checked={mapVisible} /> On map</label>
-                <select bind:value={mapSource} disabled={!mapVisible}>
+                <select aria-label="Overlay data source" bind:value={mapSource} disabled={!mapVisible}>
                     {#each MAP_SOURCES as ms}
                         <option value={ms.id}>{ms.label}</option>
                     {/each}
                 </select>
                 {#if mapSource === 'forecast' && data.seasonal}
-                    <select bind:value={mapStep} disabled={!mapVisible}>
+                    <select aria-label="Overlay forecast month" bind:value={mapStep} disabled={!mapVisible}>
                         {#each data.seasonal.months as m, i}
                             <option value={i}>{formatMonth(m)}</option>
                         {/each}
@@ -129,6 +129,11 @@
                 <button class="linkbtn" on:click={showSstLayer} title="Switch Windy's layer to sea temperature">SST layer</button>
             </div>
             {#if mapVisible}
+                <div class="mapinfo size-xs muted">
+                    <div>{mapSourceInfo(data, mapSource, mapStep) ?? 'No overlay data for the selected source.'}</div>
+                    <div>Box colors show regional SST anomalies. Windy’s base layer has its own source and valid time.</div>
+                    <div>Select a map label to see the dates for its values.</div>
+                </div>
                 <div class="layers size-xs">
                     {#each MAP_LAYERS as l}
                         <label><input type="checkbox" bind:checked={mapLayers[l.id]} /> {l.label}</label>
@@ -156,6 +161,14 @@
                     </div>
                     <button class="detail__close" on:click={() => (selectedId = null)} title="Close graph">×</button>
                 </div>
+
+                {#if data && mapVisible && tab !== 'atmos' && m.map && mapLayers[m.map.layer]}
+                    <div class="mapinfo size-xs muted">
+                        {#each mapReadings(data, m, mapSource, mapStep).readings as reading}
+                            <div>Map · {reading.name} {fmt(reading.v)}{reading.v !== null ? ' °C' : ''} · {reading.when}</div>
+                        {/each}
+                    </div>
+                {/if}
 
                 {#if m.mjo && !mjo}
                     <div class="cm-msg size-s">MJO data could not be loaded from the MJO plugin's feed.</div>
@@ -193,10 +206,12 @@
                 {#if s.forecast && step !== null && s.forecast.labels[step]}
                     {@const fc = s.forecast}
                     {@const sh = memberShares(m, fc.members, step)}
+                    {@const day = s.freq === 'daily' ? forecastDay(fc, step) : null}
                     <div class="probs">
                         <div class="probs__title size-xs">
                             {s.freq === 'monthly' ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])}
-                            ({s.freq === 'monthly' ? `lead ${step}` : `day +${step}`}) · {fc.members.length}
+                            {#if s.freq === 'monthly'}(lead {step}){:else if day !== null}(day +{day}){/if}
+                            · {stepValues(fc.members, step).length} valid
                             {fc.model} members · mean <b>{fmtMode(s.mode, fc.mean[step])}</b>
                         </div>
                         <div class="probs__bar">
@@ -278,7 +293,7 @@
                 </div>
 
                 {#key m.id}
-                    <Notes series={s} ctx={notesCtx} title={m.id === 'roni' ? 'ENSO behaviour' : `${m.short} behaviour`} />
+                    <Notes bind:open={notesOpen} series={s} ctx={notesCtx} title={m.id === 'roni' ? 'ENSO behaviour' : `${m.short} behaviour`} />
                 {/key}
             </div>
         {:else}
@@ -287,16 +302,15 @@
                 official series and ensemble forecast.
             </div>
             {#if tab === 'enso' && byId.roni}
-                <Notes series={byId.roni} ctx={notesCtx} title="ENSO behaviour" />
+                <Notes bind:open={notesOpen} series={byId.roni} ctx={notesCtx} title="ENSO behaviour" />
             {:else if expertList.length}
-                <section class="experts">
-                    <h3 class="experts__title">Expert commentary</h3>
+                <Disclosure title="Expert commentary" bind:open={notesOpen}>
                     <div class="size-xxs muted">Latest published discussion of these modes. Click a name for its graph and notes.</div>
                     {#each expertList as row (row.s.mode.id)}
                         <button class="experts__mode" on:click={() => select(row.s.mode.id)}>{row.s.mode.name}</button>
                         {#each row.items as n (n.id)}<ExpertBlock note={n} compact />{/each}
                     {/each}
-                </section>
+                </Disclosure>
             {/if}
         {/if}
     {/if}
@@ -319,7 +333,8 @@
     import { onDestroy, onMount } from 'svelte';
 
     import Chart from './Chart.svelte';
-    import { MAP_SOURCES, ModesMapLayer } from './mapLayer';
+    import { ModesMapLayer } from './mapLayer';
+    import { MAP_SOURCES, mapReadings, mapSourceInfo } from './mapOverlay';
     import {
         MAP_LAYERS,
         MODES,
@@ -327,6 +342,8 @@
         dayTimestamp,
         ensoReadings,
         fmt,
+        forecastDay,
+        stepValues,
         formatDay,
         formatMonth,
         getDataUrl,
@@ -344,13 +361,14 @@
         fmtMode,
     } from './modes';
     import config from './pluginConfig';
+    import Disclosure from './Disclosure.svelte';
     import ExpertBlock from './ExpertBlock.svelte';
     import Heatmap from './Heatmap.svelte';
     import Notes from './Notes.svelte';
     import { expertNotesFor } from './modeNotes';
     import type { NotesContext } from './modeNotes';
 
-    import type { MapSource } from './mapLayer';
+    import type { MapSource } from './mapOverlay';
     import type { Group, MapLayerId, MjoData, ModeSeries, ModesData } from './modes';
 
     const { title } = config;
@@ -393,6 +411,7 @@
     let syncTimeline = true;
     let history: Record<string, number> = { monthly: 365, daily: 90 };
 
+    let notesOpen = true;
     let mapVisible = true;
     let mapSource: MapSource = 'week';
     let mapStep = 1;
@@ -879,6 +898,9 @@
             max-width: 200px;
         }
     }
+    .mapinfo {
+        margin: 4px 0 6px;
+    }
     .layers {
         display: flex;
         flex-wrap: wrap;
@@ -1123,15 +1145,6 @@
     }
     :global(.cm-tag--sel) {
         box-shadow: 0 0 0 2px #fff;
-    }
-    .experts {
-        margin-top: 14px;
-        padding-top: 10px;
-        border-top: 1px solid rgba(255, 255, 255, 0.15);
-    }
-    .experts__title {
-        margin: 0;
-        font-size: 15px;
     }
     .experts__mode {
         display: block;

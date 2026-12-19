@@ -81,7 +81,7 @@ def cpc_enso() -> list[dict]:
 
 # ------------------------------------------------------------------ BoM Climate Driver Update
 BOM_TAGS = [
-    ('enso', r'El Ni|La Ni|ENSO|Ni(ñ|n)o ?3|Southern Oscillation|trade winds'),
+    ('enso', r'\bEl Ni[ñn]o|\bLa Ni[ñn]a|\bENSO\b|Ni[ñn]o ?3|Southern Oscillation|Pacific trade winds'),
     ('iod', r'Indian Ocean Dipole|\bIOD\b'),
     ('sam', r'Southern Annular Mode|\bSAM\b'),
     ('mjo', r'Madden|\bMJO\b'),
@@ -98,26 +98,33 @@ def bom_drivers() -> list[dict]:
     tail = tail.split('Product code', 1)[0]
     blocks = [_text(b) for b in re.findall(r'<(?:p|li|h2|h3)[^>]*>(.*?)</(?:p|li|h2|h3)>', tail, re.S)]
     blocks = [b for b in blocks if b]
-    headline = blocks[0] if blocks and len(blocks[0]) < 120 else None
+    headline = blocks[0] if blocks and len(blocks[0]) < 120 and not re.search(r'[.!?]$', blocks[0]) else None
     items: dict[str, list[str]] = {}
-    current = None
+    headline_tags = [k for k, rx in BOM_TAGS if headline and re.search(rx, headline, re.I)]
+    current = headline_tags[0] if len(headline_tags) == 1 else None
     for b in blocks[1 if headline else 0:]:
-        tag = next((k for k, rx in BOM_TAGS if re.search(rx, b)), None)
-        if tag:
-            current = tag
-        elif not current or len(b) < 60:
+        tags = [k for k, rx in BOM_TAGS if re.search(rx, b, re.I)]
+        if tags:
+            for tag in tags:
+                items.setdefault(tag, []).append(b)
+            # A comparison does not establish a topic for the next paragraph.
+            current = tags[0] if len(tags) == 1 else None
             continue
-        elif re.search(r'sea surface temperatures|SSTs', b, re.I) and current != 'enso':
+        if re.search(r'Atlantic|Indian Ocean|Pacific Ocean', b, re.I):
+            current = None
+            continue
+        if not current or len(b) < 60:
+            continue
+        if re.search(r'sea surface temperatures|SSTs', b, re.I) and current != 'enso':
             current = None  # paragraphs on Australian / global SSTs belong to no mode
             continue
-        if current:
-            items.setdefault(current, []).append(b)
+        items.setdefault(current, []).append(b)
     log(f'BoM Climate Driver Update issued {issued}: {sorted(items)}')
     return [{
         'id': f'bom-{k}',
         'source': 'Bureau of Meteorology',
         'title': 'Climate Driver Update',
-        'headline': headline if headline and re.search(dict(BOM_TAGS)[k], headline) else None,
+        'headline': headline if k in headline_tags else None,
         'url': BOM_URL,
         'issued': issued,
         'cadenceDays': 14,
@@ -131,25 +138,54 @@ def bom_drivers() -> list[dict]:
 # a bullet goes to every mode whose pattern it matches
 BRIEFING_TAGS = [
     ('nino12', r'Ni(ñ|n)o ?1\s*\+\s*2'),
-    ('enso', r'El Ni|La Ni|ENSO|Ni(ñ|n)o ?3|rNi|equatorial Pacific|eastern Pacific|central-eastern|tropical Pacific'),
+    ('enso', r'\brNi[ñn]o|equatorial Pacific|eastern Pacific|tropical Pacific'),
     ('wwv', r'WWV|recharge|discharge|CTP'),
     ('kelvin', r'Kelvin|D20|thermocline|subsurface (warming|anomal|temperature)'),
     ('wwb', r'[Ww]esterly wind|WWB'),
     ('pdo', r'\bPDO'),
-    ('iod', r'\bIOD\b|\bDMI\b|[Dd]ipole'),
-    ('iobm', r'[Bb]asin-wide'),
+    ('iod', r'\bIOD\b|\bDMI\b|Indian Ocean Dipole'),
+    ('iobm', r'\bIOBM\b|Indian Ocean Basin Mode'),
     ('atl', r'ATL ?3|Atl ?3|Atlantic Ni|thermocline in the (western|eastern|) ?\(?\w*\)? ?Atlantic|along eastern \(western\) thermocline in the Atlantic'),
     ('amm', r'north tropical At|tropical North (and South )?Atlantic|\bTNA\b|Meridional (Gradient|Mode)'),
     ('nao', r'\bNAO\b'),
-    ('amo', r'middle latitudes|North Atlantic'),
+    ('amo', r'\bAMO\b|Atlantic Multidecadal Oscillation'),
     ('cni', r'California|Mexico|Washington'),
     ('chile', r'South America|Peru|Chile'),
 ]
 # bullets on these topics are not about the modes above even when a pattern matches
 BRIEFING_SKIP = r'sea ice|hurricane|named storms|\bACE\b|wind shear|salinity|SSS'
-# equatorial-Pacific modes: not for bullets about another basin
-PACIFIC_EQ = {'enso', 'kelvin', 'wwb', 'wwv'}
-OTHER_BASIN = r'Atlantic|[Nn]orth Pacific|Indian Ocean'
+# Explicit mode names remain meaningful in comparisons. Generic processes
+# (e.g. thermocline changes) require compatible geographic context.
+BASINS = {
+    'pacific': r'\bPacific\b|Ni[ñn]o|\bENSO\b|\bPDO\b',
+    'atlantic': r'\bAtlantic\b|\bATL ?3\b|\bAMM\b|\bAMO\b|\bTNA\b',
+    'indian': r'\bIndian Ocean\b|\bIOD\b|\bDMI\b|\bIOBM\b',
+}
+EXPLICIT = {
+    'enso': r'\bENSO\b|(?<!Atlantic )El Ni[ñn]o|La Ni[ñn]a|\br?Ni[ñn]o ?3',
+    'wwv': r'\bWWV\b',
+    'kelvin': r'Pacific Kelvin',
+    'amm': r'\bAMM\b|Atlantic Meridional Mode|\bTNA\b',
+}
+
+
+def briefing_tags(text: str) -> set[str]:
+    tags = set()
+    for clause in re.split(r'[;.!?]\s+|\s+(?:while|whereas)\s+', text, flags=re.I):
+        basins = {key for key, rx in BASINS.items() if re.search(rx, clause, re.I)}
+        for mode, rx in BRIEFING_TAGS:
+            if mode in EXPLICIT and re.search(EXPLICIT[mode], clause, re.I):
+                tags.add(mode)
+                continue
+            if not re.search(rx, clause, re.I):
+                continue
+            if mode in {'enso', 'kelvin', 'wwb', 'wwv'}:
+                if basins - {'pacific'} or re.search(r'North Pacific|South Pacific', clause, re.I):
+                    continue
+            if mode == 'amm' and basins != {'atlantic'}:
+                continue
+            tags.add(mode)
+    return tags
 
 
 def _similar(a: str, b: str) -> bool:
@@ -200,11 +236,9 @@ def cpc_briefing(cache: Path) -> list[dict]:
         if re.search(r'Backup Slides|Acknowledgement', text):
             break  # appendix
         for b in _bullets(text):
-            if re.search(BRIEFING_SKIP, b) or (i == 3 and len(b) < 40):
+            if re.search(BRIEFING_SKIP, b, re.I) or (i == 3 and len(b) < 40):
                 continue
-            for mode, rx in BRIEFING_TAGS:
-                if not re.search(rx, b) or (mode in PACIFIC_EQ and re.search(OTHER_BASIN, b)):
-                    continue
+            for mode in sorted(briefing_tags(b)):
                 have = per_mode.setdefault(mode, [])
                 if not any(_similar(b, x) for x in have):
                     have.append(b)

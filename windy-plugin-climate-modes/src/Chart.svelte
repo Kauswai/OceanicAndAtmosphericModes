@@ -148,6 +148,7 @@
 
     import {
         fmt,
+        forecastDay,
         formatDay,
         formatMonth,
         memberShares,
@@ -401,11 +402,12 @@
         if (step !== null && fc && (!series.latest || fc.times[step] > series.latest.t - DAY)) {
             ht = fc.times[step];
             const vals = stepValues(fc.members, step);
+            const day = monthly ? null : forecastDay(fc, step);
             const mean = fc.mean[step];
             const sh = memberShares(m, fc.members, step);
             lines.push(
                 `<b>${monthly ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])}</b> · ${fc.model} ` +
-                    (monthly ? `lead ${step}` : `day +${step}`),
+                    (monthly ? `lead ${step}` : day === null ? '' : `day +${day}`),
             );
             lines.push(`Ensemble mean <b>${fmt(mean)}</b> ${m.unit} · ${phaseLabel(m, mean)}${mjoText(fc.labels[step])}`);
             if (vals.length) {

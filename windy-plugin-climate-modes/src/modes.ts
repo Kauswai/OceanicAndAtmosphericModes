@@ -108,7 +108,7 @@ export interface MapBox {
     /** key of the box in the daily / monthly series */
     key: string;
     box: [number, number, number, number];
-    /** small value tag inside the box */
+    /** box label used for map tags and overlay readings */
     tag?: string;
 }
 
@@ -188,7 +188,7 @@ export const MODES: ModeDef[] = [
             'so it measures how much warmer the central Pacific is than the rest of the tropics.',
         map: {
             layer: 'enso',
-            boxes: [{ key: 'nino34', box: [-5, 5, 190, 240] }],
+            boxes: [{ key: 'nino34', box: [-5, 5, 190, 240], tag: 'Niño 3.4 (absolute)' }],
             label: [11, 215],
             above: true,
             valueKey: 'rnino34',
@@ -360,8 +360,8 @@ export const MODES: ModeDef[] = [
         map: {
             layer: 'tropical',
             boxes: [
-                { key: 'iod_w', box: [-10, 10, 50, 70] },
-                { key: 'iod_e', box: [-10, 0, 90, 110] },
+                { key: 'iod_w', box: [-10, 10, 50, 70], tag: 'IOD west' },
+                { key: 'iod_e', box: [-10, 0, 90, 110], tag: 'IOD east' },
             ],
             label: [-12, 80],
             above: false,
@@ -422,8 +422,8 @@ export const MODES: ModeDef[] = [
         map: {
             layer: 'dipoles',
             boxes: [
-                { key: 'siod_w', box: [-37, -27, 55, 65] },
-                { key: 'siod_e', box: [-28, -18, 90, 100] },
+                { key: 'siod_w', box: [-37, -27, 55, 65], tag: 'SIOD west' },
+                { key: 'siod_e', box: [-28, -18, 90, 100], tag: 'SIOD east' },
             ],
             label: [-39, 78],
             above: false,
@@ -525,8 +525,8 @@ export const MODES: ModeDef[] = [
         map: {
             layer: 'dipoles',
             boxes: [
-                { key: 'sasd_sw', box: [-40, -30, 330, 350] },
-                { key: 'sasd_ne', box: [-25, -15, 340, 360] },
+                { key: 'sasd_sw', box: [-40, -30, 330, 350], tag: 'SASD southwest' },
+                { key: 'sasd_ne', box: [-25, -15, 340, 360], tag: 'SASD northeast' },
             ],
             label: [-41, 345],
             above: false,
@@ -1043,6 +1043,12 @@ export interface Forecast {
     times: number[];
     members: Num[][];
     mean: Num[];
+}
+
+/** Daily series can omit initialization day or intermediate leads. */
+export function forecastDay(fc: Forecast, index: number): number | null {
+    const days = (dayTimestamp(fc.labels[index]) - dayTimestamp(fc.init)) / 86400000;
+    return Number.isInteger(days) && days >= 0 ? days : null;
 }
 
 export interface ModeSeries {

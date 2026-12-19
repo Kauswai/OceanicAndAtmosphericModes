@@ -15,7 +15,7 @@ const config: ExternalPluginConfig = {
     desktopWidth: 460,
     mobileUI: 'fullscreen',
     routerPath: '/climate-modes',
-    private: true,
+    private: false,
 };
 
 export default config;

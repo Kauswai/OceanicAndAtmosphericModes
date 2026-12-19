@@ -7,6 +7,7 @@
 import {
     MODE_BY_ID,
     fmtMode,
+    forecastDay,
     formatDay,
     formatMonth,
     memberShares,
@@ -137,14 +138,13 @@ function enso(ctx: NotesContext): number | null {
     return officialLatest(ctx.data, 'roni').v ?? latestOf(ctx, 'roni');
 }
 
-function nearest(points: Point[], t: number): Point | null {
-    let best: Point | null = null;
-    for (const p of points) {
-        if (p.t <= t + DAY / 2) {
-            best = p;
-        }
+function consecutive(a: Point, b: Point, freq: ModeSeries['freq']): boolean {
+    if (freq === 'daily') {
+        return b.t - a.t === DAY;
     }
-    return best;
+    const next = new Date(a.t);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    return next.getTime() === b.t;
 }
 
 function meanOver(points: Point[], t1: number, days: number): number | null {
@@ -174,10 +174,10 @@ function recent(s: ModeSeries, ctx: NotesContext): string[] {
         return out;
     }
 
-    if (s.freq === 'daily' && s.obs.length > 7) {
-        const prev = nearest(s.obs, last.t - 7 * DAY);
+    if (s.freq === 'daily') {
+        const prev = s.obs.find(p => p.t === last.t - 7 * DAY);
         let line = `${m.short} ${val(m, last.v)} on ${formatDay(last.label)}: ${phaseWords(m, last.v)}`;
-        if (prev && prev !== last) {
+        if (prev) {
             const d = last.v - prev.v;
             line += `; ${trendWord(d, m)}${trendWord(d, m) === 'little changed' ? '' : ` ${delta(m, d)}`} from ${val(m, prev.v)} a week earlier`;
         }
@@ -234,12 +234,12 @@ function history(s: ModeSeries, ctx: NotesContext): string[] {
 
     // run length in the current phase
     let k = obs.length - 1;
-    while (k > 0 && phaseOf(m, obs[k - 1].v) === ph) {
+    while (k > 0 && consecutive(obs[k - 1], obs[k], s.freq) && phaseOf(m, obs[k - 1].v) === ph) {
         k--;
     }
     const n = obs.length - k;
     const unit = s.freq === 'monthly' ? 'month' : 'day';
-    const truncated = k === 0;
+    const truncated = k === 0 || !consecutive(obs[k - 1], obs[k], s.freq);
     if (m.pos || m.neg) {
         const label = ph === 'pos' ? m.pos : ph === 'neg' ? m.neg : m.neutral;
         out.push(
@@ -280,7 +280,7 @@ function history(s: ModeSeries, ctx: NotesContext): string[] {
         }
     }
     // previous episode of the same phase
-    if (s.freq === 'monthly' && ph !== 'neutral' && k > 0) {
+    if (s.freq === 'monthly' && ph !== 'neutral' && !truncated) {
         let j = k - 1;
         while (j >= 0 && phaseOf(m, obs[j].v) !== ph) {
             j--;
@@ -289,10 +289,10 @@ function history(s: ModeSeries, ctx: NotesContext): string[] {
             out.push(`Before this, the last ${ph === 'pos' ? m.pos : m.neg} month was ${when(s, obs[j].label)} (${val(m, obs[j].v)}).`);
         }
     }
-    if (s.freq === 'daily' && k > 0 && (m.pos || m.neg)) {
+    if (s.freq === 'daily' && !truncated && (m.pos || m.neg)) {
         const before = obs[k - 1];
         let j = k - 1;
-        while (j > 0 && phaseOf(m, obs[j - 1].v) === phaseOf(m, before.v)) {
+        while (j > 0 && consecutive(obs[j - 1], obs[j], s.freq) && phaseOf(m, obs[j - 1].v) === phaseOf(m, before.v)) {
             j--;
         }
         const seg = obs.slice(j, k);
@@ -303,8 +303,8 @@ function history(s: ModeSeries, ctx: NotesContext): string[] {
                 '.',
         );
     }
-    if (truncated && n >= 12 && ph !== 'neutral') {
-        out.push(`(This file holds the last ${obs.length} months, so the episode may be longer.)`);
+    if (k === 0 && n >= 12 && ph !== 'neutral') {
+        out.push(`(This file holds the last ${obs.length} ${unit}s, so the episode may be longer.)`);
     }
     if (s.freq === 'monthly' && obs.length >= 240 && !rec) {
         const first = obs[0].label.slice(0, 4);
@@ -320,10 +320,10 @@ function history(s: ModeSeries, ctx: NotesContext): string[] {
             out.push(`${when(s, last.label)} is the ${ORD_LOW[loRank]} ${monthName(last.label)} in this record (since ${first})${allLo <= 5 ? ` and the ${ORD_LOW[allLo]} of any month` : ''}.`);
         }
     } else if (s.freq === 'daily' && obs.length >= 60) {
-        const tail = obs.slice(-90);
+        const tail = obs.filter(p => p.t > last.t - 90 * DAY);
         const hi = tail.reduce((a, p) => (p.v > a.v ? p : a), tail[0]);
         const lo = tail.reduce((a, p) => (p.v < a.v ? p : a), tail[0]);
-        out.push(`Range over the last ${tail.length} days: ${val(m, lo.v)} (${formatDay(lo.label)}) to ${val(m, hi.v)} (${formatDay(hi.label)}).`);
+        out.push(`Range across ${tail.length} observations in the last 90 days: ${val(m, lo.v)} (${formatDay(lo.label)}) to ${val(m, hi.v)} (${formatDay(hi.label)}).`);
     }
     return out;
 }
@@ -336,25 +336,33 @@ function forecast(s: ModeSeries): string[] {
     if (!fc || fc.mean.length < 2) {
         return out;
     }
-    const lbl = (i: number) => (s.freq === 'monthly' ? formatMonth(fc.labels[i]) : `day +${i} (${formatDay(fc.labels[i])})`);
+    const lbl = (i: number) => {
+        if (s.freq === 'monthly') {
+            return formatMonth(fc.labels[i]);
+        }
+        const day = forecastDay(fc, i);
+        const date = formatDay(fc.labels[i]);
+        return day === null ? date : `day +${day} (${date})`;
+    };
     const mean = fc.mean.map(v => (v === null ? NaN : v));
-    const start = s.latest?.v ?? mean[0];
     const valid = mean.map((v, i) => [v, i] as [number, number]).filter(([v]) => Number.isFinite(v));
-    if (!valid.length) {
+    if (valid.length < 2) {
         return out;
     }
+    const [first, iFirst] = valid[0];
+    const start = s.latest?.v ?? first;
     const [vMax, iMax] = valid.reduce((a, b) => (b[0] > a[0] ? b : a));
     const [vMin, iMin] = valid.reduce((a, b) => (b[0] < a[0] ? b : a));
     const [vEnd, iEnd] = valid[valid.length - 1];
     const sign = phaseOf(m, start) === 'neg' || (phaseOf(m, start) === 'neutral' && vEnd < start) ? -1 : 1;
     const [vPk, iPk] = sign > 0 ? [vMax, iMax] : [vMin, iMin];
     const name = `${fc.model} ensemble mean`;
-    if (iPk > 0 && iPk < iEnd && Math.abs(vPk - start) > 0.05 * Math.max(1, Math.abs(start))) {
+    if (iPk > iFirst && iPk < iEnd && Math.abs(vPk - start) > 0.05 * Math.max(1, Math.abs(start))) {
         out.push(`${name} ${sign > 0 ? 'peaks' : 'bottoms out'} at ${val(m, vPk)} in ${lbl(iPk)}, then ${val(m, vEnd)} by ${lbl(iEnd)}.`);
     } else {
-        const d = vEnd - mean[0];
+        const d = vEnd - first;
         out.push(
-            `${name}: ${trendWord(d, m) === 'little changed' ? 'little change' : d > 0 ? 'rising' : 'falling'} from ${val(m, mean[0])} in ${lbl(0)} to ${val(m, vEnd)} by ${lbl(iEnd)}.`,
+            `${name}: ${trendWord(d, m) === 'little changed' ? 'little change' : d > 0 ? 'rising' : 'falling'} from ${val(m, first)} in ${lbl(iFirst)} to ${val(m, vEnd)} by ${lbl(iEnd)}.`,
         );
     }
     const ph = phaseOf(m, start);
@@ -367,7 +375,9 @@ function forecast(s: ModeSeries): string[] {
         }
     }
     if (fc.members.length > 2 && (m.pos || m.neg)) {
-        const k = s.freq === 'monthly' ? Math.min(3, iEnd) : Math.min(7, iEnd);
+        const target = s.freq === 'monthly' ? 3 : 7;
+        const lead = (i: number) => s.freq === 'monthly' ? i : forecastDay(fc, i) ?? i;
+        const [, k] = valid.reduce((a, b) => Math.abs(lead(a[1]) - target) <= Math.abs(lead(b[1]) - target) ? a : b);
         const sh = memberShares(m, fc.members, k);
         const vals = stepValues(fc.members, k);
         const parts = [
@@ -377,7 +387,7 @@ function forecast(s: ModeSeries): string[] {
         ].filter(Boolean);
         if (vals.length) {
             out.push(
-                `At ${lbl(k)}: ${parts.join(', ')} of ${fc.members.length} members; 10–90 % range ${val(m, quantile(vals, 0.1))} to ${val(m, quantile(vals, 0.9))}.`,
+                `At ${lbl(k)}: ${parts.join(', ')} of ${vals.length} valid members; 10–90 % range ${val(m, quantile(vals, 0.1))} to ${val(m, quantile(vals, 0.9))}.`,
             );
         }
     }
