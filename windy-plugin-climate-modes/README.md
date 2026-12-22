@@ -17,7 +17,7 @@ Kelvin-wave Hovmöller (GODAS pentads, 0–300 m, 2°S–2°N) and a westerly-wi
 interactive depth section of equatorial Pacific temperature anomaly (GODAS pentads, 5°S–5°N, 0–459 m,
 with the 20 °C isotherm and its 1991–2020 normal; slider and play through the last year).
 
-**Eastness** – the ENSO Longitude Index (Williams & Patricola 2018): the mean longitude of Pacific
+*Eastness* (card beside Wind bursts): the ENSO Longitude Index (Williams & Patricola 2018): the mean longitude of Pacific
 SST above the tropical-mean SST, from daily OISST v2.1 (15-day mean), drawn for every year since 1982
 against the 1991–2020 normal, with a year to compare, rank for the date and closest analogue years.
 
@@ -180,6 +180,7 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 
 ## Changelog
 
+- **2.3.1** (Dec 2026): Eastness moved from its own tab to a card beside Wind bursts on the ENSO tab.
 - **2.3.0** (Dec 2026): Eastness tab (ENSO Longitude Index since 1982, compare years, analogues)
   and an interactive equatorial OHC depth section with the 20 °C isotherm (loaded from `section.json`).
   MJO graph: choice of GEFS or ECMWF ensemble. Fixes: forecast lines break at missing values, the

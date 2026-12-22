@@ -107,7 +107,7 @@
                             title="{s.mode.name}{h.label ? ` · ${h.source} ${h.label}` : ''}"
                         >
                             <div class="osc__name">{s.mode.short}</div>
-                            <div class="osc__val">{fmtMode(s.mode, h.v, Math.abs(h.v || 0) >= 10 ? 0 : s.mode.id === 'pmm' ? 1 : 2)}</div>
+                            <div class="osc__val">{s.mode.view === 'eli' && h.v !== null ? eliLongitude() : fmtMode(s.mode, h.v, Math.abs(h.v || 0) >= 10 ? 0 : s.mode.id === 'pmm' ? 1 : 2)}</div>
                             <div class="osc__trend">{trend(s) || ' '}</div>
                         </button>
                     {/each}
@@ -115,11 +115,7 @@
             {/each}
         {/if}
 
-        {#if tab === 'eli'}
-            <EliPanel eli={data.eli} />
-        {/if}
-
-        {#if tab !== 'atmos' && tab !== 'eli'}
+        {#if tab !== 'atmos'}
             <div class="mapopts size-s">
                 <label><input type="checkbox" bind:checked={mapVisible} /> On map</label>
                 <select aria-label="Overlay data source" bind:value={mapSource} disabled={!mapVisible}>
@@ -170,7 +166,7 @@
                     <button class="detail__close" on:click={() => (selectedId = null)} title="Close graph">×</button>
                 </div>
 
-                {#if data && mapVisible && tab !== 'atmos' && tab !== 'eli' && m.map && mapLayers[m.map.layer]}
+                {#if data && mapVisible && tab !== 'atmos' && m.map && mapLayers[m.map.layer]}
                     <div class="mapinfo size-xs muted">
                         {#each mapReadings(data, m, mapSource, mapStep).readings as reading}
                             <div>Map · {reading.name} {fmt(reading.v)}{reading.v !== null ? ' °C' : ''} · {reading.when}</div>
@@ -180,6 +176,8 @@
 
                 {#if m.mjo && !mjo}
                     <div class="cm-msg size-s">MJO data could not be loaded from the MJO plugin's feed.</div>
+                {:else if m.view === 'eli'}
+                    <EliPanel eli={data.eli} />
                 {:else if m.view === 'section'}
                     <SectionView />
                 {:else if s.heat}
@@ -324,7 +322,7 @@
                     <Notes bind:open={notesOpen} series={s} ctx={notesCtx} title={m.id === 'roni' ? 'ENSO behaviour' : `${m.short} behaviour`} />
                 {/key}
             </div>
-        {:else if tab !== 'eli'}
+        {:else}
             <div class="hint size-s">
                 {tab === 'enso' ? 'Click the RONI card or a table row' : 'Click a mode'} to show its graph with the observed record,
                 official series and ensemble forecast.
@@ -378,6 +376,7 @@
         headline,
         isoDay,
         loadMjoData,
+        eliNow,
         loadModesData,
         memberShares,
         officialLatest,
@@ -403,12 +402,10 @@
 
     const { title } = config;
     const MODEL_COLORS = ['#c792ea', '#7fdbca', '#f78c6c', '#82aaff', '#c3e88d', '#ffcb6b', '#ff5370'];
-    type Tab = Group | 'eli';
-    const TABS: { id: Tab; label: string }[] = [
+    const TABS: { id: Group; label: string }[] = [
         { id: 'enso', label: 'ENSO' },
         { id: 'ocean', label: 'Ocean modes' },
         { id: 'atmos', label: 'Atmosphere' },
-        { id: 'eli', label: 'Eastness' },
     ];
     const READING_MODE: Record<string, string> = {
         nino12: 'nino12',
@@ -430,7 +427,7 @@
     let now = Date.now();
     let urlInput = getDataUrl();
 
-    let tab: Tab = 'enso';
+    let tab: Group = 'enso';
     let selectedId: string | null = null;
     let step: number | null = null;
 
@@ -524,7 +521,7 @@
 
     $: if (layer) {
         layer.render(data, {
-            visible: mapVisible && tab !== 'atmos' && tab !== 'eli',
+            visible: mapVisible && tab !== 'atmos',
             layers: mapLayers,
             selected: selectedId,
             source: mapSource,
@@ -532,7 +529,7 @@
         });
     }
 
-    function groupSections(list: ModeSeries[], g: Tab) {
+    function groupSections(list: ModeSeries[], g: Group) {
         const items = list.filter(s => s.mode.group === g);
         const out: { title: string; items: ModeSeries[] }[] = [];
         for (const s of items) {
@@ -578,7 +575,15 @@
     }
 
     /** "→ +1.2 Mar" style outlook from the ensemble mean */
+    function eliLongitude(): string {
+        const lon = eliNow(data?.eli)?.lon ?? null;
+        return lon === null ? '–' : lon <= 180 ? `${Math.round(lon)}°E` : `${Math.round(360 - lon)}°W`;
+    }
+
     function trend(s: ModeSeries): string {
+        if (s.mode.view === 'eli' && s.latest) {
+            return `${Math.abs(s.latest.v).toFixed(0)}° ${s.latest.v >= 0 ? 'east' : 'west'}`;
+        }
         const fc = s.forecast;
         if (!fc || !fc.mean.length) {
             return '';
@@ -615,7 +620,7 @@
         return note[id] || '';
     }
 
-    function setTab(t: Tab) {
+    function setTab(t: Group) {
         tab = t;
         if (selectedId && MODE_BY_ID[selectedId].group !== t) {
             selectedId = null;

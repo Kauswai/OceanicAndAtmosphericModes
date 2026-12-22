@@ -214,8 +214,8 @@ export interface ModeDef {
     mjo?: boolean;
     /** heatmap blocks (data.hov keys) drawn instead of a line graph */
     heat?: string[];
-    /** custom view instead of a graph: the GODAS depth section (section.json) */
-    view?: 'section';
+    /** custom view instead of a graph: the GODAS depth section (section.json) or the ENSO Longitude Index */
+    view?: 'section' | 'eli';
 }
 
 export type MapLayerId = 'enso' | 'tropical' | 'coastal' | 'dipoles';
@@ -430,6 +430,23 @@ export const MODES: ModeDef[] = [
             'Hovmöller of the 850 hPa zonal wind anomaly along the equator (GEFS analyses, then the 16-day ensemble ' +
             'mean below the dashed line). Westerly bursts (red, often > 5 m/s for days) over the west Pacific force ' +
             'downwelling Kelvin waves; easterly surges do the reverse. Card value: latest analysis, 130°E–180°.',
+    },
+    {
+        id: 'eli',
+        group: 'enso',
+        section: 'Ocean dynamics',
+        short: 'Eastness',
+        name: 'Eastness of El Niño · ENSO Longitude Index',
+        unit: '°',
+        view: 'eli',
+        threshold: 3,
+        levels: [10],
+        pos: 'East of normal',
+        neg: 'West of normal',
+        neutral: 'Near normal',
+        description:
+            'Mean longitude of the Pacific water warm enough for deep convection, compared with every year since 1982. ' +
+            'Card value: the longitude now, with its shift from the 1991–2020 normal for the date.',
     },
     {
         id: 'iod',
@@ -1225,6 +1242,19 @@ function weekMean(points: Point[]): Point | null {
 
 export const MJO_PHASE = (x: number, y: number): number => (Math.floor(((Math.atan2(y, x) * 180) / Math.PI + 180) / 45) % 8) + 1;
 
+/** Latest ENSO Longitude Index (degrees east) and its shift from the normal for the date */
+export function eliNow(eli: EliData | null | undefined): { date: string; lon: number; shift: number } | null {
+    const lon = eli?.latest.value ?? null;
+    if (!eli || lon === null) {
+        return null;
+    }
+    const { date } = eli.latest;
+    // clim is on a leap calendar
+    const day = Math.round((Date.parse(`2000-${date.slice(5, 10)}T00:00:00Z`) - Date.UTC(2000, 0, 1)) / 86400000);
+    const normal = eli.clim[day] ?? null;
+    return normal === null ? null : { date, lon, shift: lon - normal };
+}
+
 export function seriesFor(
     data: ModesData,
     mode: ModeDef,
@@ -1268,6 +1298,21 @@ export function seriesFor(
                 : null,
             latest: obs.length ? obs[obs.length - 1] : null,
             mjoPhase: phase,
+        };
+    }
+
+    if (mode.view === 'eli') {
+        const now = eliNow(data.eli);
+        return {
+            ...base,
+            freq: 'daily',
+            obs: [],
+            obsSource: data.eli?.source || '',
+            daily: [],
+            overlays: [],
+            forecast: null,
+            // the shift from normal, so that phases and colours mean east / west
+            latest: now ? { t: timeOf(now.date), label: now.date, v: now.shift } : null,
         };
     }
 

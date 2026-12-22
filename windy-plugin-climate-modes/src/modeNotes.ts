@@ -486,6 +486,7 @@ const REASONS: Record<string, ReasonFn> = {
     kelvin: dynReasons,
     ohc: dynReasons,
     wwb: dynReasons,
+    eli: dynReasons,
     soi: (s, ctx) => [
         {
             title: 'Atmospheric half of ENSO',
