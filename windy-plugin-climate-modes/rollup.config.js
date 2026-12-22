@@ -86,7 +86,8 @@ export default {
         isServing &&
             serve({
                 contentBase: 'dist',
-                host: '0.0.0.0',
+                // this computer only: the certificate's key is public. HOST=0.0.0.0 to test from a phone
+                host: (process.env.HOST || '127.0.0.1').trim(),
                 // 9998 so it can run next to the MJO plugin (9999); PORT overrides
                 port: Number(process.env.PORT) || 9998,
                 headers: {

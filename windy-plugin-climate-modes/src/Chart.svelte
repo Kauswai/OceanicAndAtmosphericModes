@@ -134,7 +134,7 @@
 
     {#if hover}
         <div class="tip" style:left="{hover.left}px" style:top="{hover.top}px">
-            {@html hover.html}
+            <TipLines lines={hover.lines} />
         </div>
     {/if}
 </div>
@@ -145,6 +145,11 @@
 
 <script lang="ts">
     import { createEventDispatcher } from 'svelte';
+
+    import { b, line, small } from './safeText';
+    import TipLines from './TipLines.svelte';
+
+    import type { TipLine, TipPart } from './safeText';
 
     import {
         fmtMode,
@@ -183,7 +188,7 @@
     const MODEL_COLORS = ['#c792ea', '#7fdbca', '#f78c6c', '#82aaff', '#c3e88d', '#ffcb6b', '#ff5370'];
 
     let wrapper: HTMLDivElement;
-    let hover: { t: number; left: number; top: number; html: string } | null = null;
+    let hover: { t: number; left: number; top: number; lines: TipLine[] } | null = null;
 
     $: fc = series.forecast;
     $: monthly = series.freq === 'monthly';
@@ -404,7 +409,7 @@
             return;
         }
         const m = series.mode;
-        const lines: string[] = [];
+        const lines: TipLine[] = [];
         let ht = t;
         const step = nearestStep(t);
         if (step !== null && fc && (!series.latest || fc.times[step] > series.latest.t - DAY)) {
@@ -414,26 +419,29 @@
             const mean = fc.mean[step];
             const sh = memberShares(m, fc.members, step);
             lines.push(
-                `<b>${monthly ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])}</b> · ${fc.model} ` +
-                    (monthly ? `lead ${step}` : day === null ? '' : `day +${day}`),
+                line(
+                    b(monthly ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])),
+                    ` · ${fc.model} ${monthly ? `lead ${step}` : day === null ? '' : `day +${day}`}`,
+                ),
             );
-            lines.push(`Ensemble mean <b>${fmtMode(m, mean)}</b> ${m.unit} · ${phaseLabel(m, mean)}${mjoText(fc.labels[step])}`);
+            lines.push(line('Ensemble mean ', b(fmtMode(m, mean)), ` ${m.unit} · ${phaseLabel(m, mean)}${mjoText(fc.labels[step])}`));
             if (vals.length) {
                 lines.push(
-                    `10–90 %: ${fmtMode(m, quantile(vals, 0.1))} … ${fmtMode(m, quantile(vals, 0.9))} ` +
-                        `<small>(range ${fmtMode(m, Math.min(...vals))} … ${fmtMode(m, Math.max(...vals))})</small>`,
+                    line(`10–90 %: ${fmtMode(m, quantile(vals, 0.1))} … ${fmtMode(m, quantile(vals, 0.9))}`),
+                    small(`range ${fmtMode(m, Math.min(...vals))} … ${fmtMode(m, Math.max(...vals))}`),
                 );
                 if (m.pos || m.neg) {
-                    const parts: string[] = [];
+                    const parts: TipPart[] = [];
                     if (m.pos) {
-                        parts.push(`<span class="p">${Math.round(sh.pos * 100)}% ${m.pos}</span>`);
+                        parts.push({ text: `${Math.round(sh.pos * 100)}% ${m.pos}`, style: 'pos' });
+                    }
+                    if (m.pos && m.neg) {
+                        parts.push(' · ');
                     }
                     if (m.neg) {
-                        parts.push(`<span class="n">${Math.round(sh.neg * 100)}% ${m.neg}</span>`);
+                        parts.push({ text: `${Math.round(sh.neg * 100)}% ${m.neg}`, style: 'neg' });
                     }
-                    if (parts.length) {
-                        lines.push(parts.join(' · '));
-                    }
+                    lines.push(line(...parts));
                 }
             }
             if (showModels && series.models.length) {
@@ -441,7 +449,7 @@
                     .filter(md => md.values[step] !== null && md.values[step] !== undefined)
                     .map(md => `${md.name} ${fmtMode(m, md.values[step])}`);
                 if (mm.length) {
-                    lines.push(`<small>${mm.join(' · ')}</small>`);
+                    lines.push(small(mm.join(' · ')));
                 }
             }
         } else {
@@ -449,14 +457,14 @@
             if (o) {
                 ht = o.t;
                 lines.push(
-                    `<b>${monthly ? formatMonth(o.label) : formatDay(o.label)}</b> · observed`,
-                    `${m.short} <b>${fmtMode(m, o.v)}</b> ${m.unit} · ${phaseLabel(m, o.v)}${mjoText(o.label)}`,
+                    line(b(monthly ? formatMonth(o.label) : formatDay(o.label)), ' · observed'),
+                    line(`${m.short} `, b(fmtMode(m, o.v)), ` ${m.unit} · ${phaseLabel(m, o.v)}${mjoText(o.label)}`),
                 );
             }
             for (const ln of overlaysVisible) {
                 const of = nearest(ln.points, o ? o.t : t, monthly ? 16 : 4);
                 if (of) {
-                    lines.push(`<small>${ln.name}: <b>${fmtMode(m, of.v)}</b></small>`);
+                    lines.push(small(`${ln.name}: `, b(fmtMode(m, of.v))));
                 }
             }
             for (const ln of dailyVisible) {
@@ -465,7 +473,7 @@
                     if (!o) {
                         ht = d.t;
                     }
-                    lines.push(`<small>${ln.name} ${formatDay(d.label)}: <b>${fmtMode(m, d.v)}</b></small>`);
+                    lines.push(small(`${ln.name} ${formatDay(d.label)}: `, b(fmtMode(m, d.v))));
                 }
             }
         }
@@ -476,7 +484,7 @@
         const box = wrapper.getBoundingClientRect();
         const px = e.clientX - box.left;
         const left = px > box.width / 2 ? Math.max(0, px - 214) : px + 14;
-        hover = { t: ht, left, top: 4, html: lines.join('<br>') };
+        hover = { t: ht, left, top: 4, lines };
     }
 
     function onClick(e: MouseEvent) {
@@ -642,14 +650,5 @@
         font-size: 11px;
         line-height: 1.45;
         pointer-events: none;
-        :global(small) {
-            opacity: 0.7;
-        }
-        :global(.p) {
-            color: #ff8a70;
-        }
-        :global(.n) {
-            color: #7fbfff;
-        }
     }
 </style>

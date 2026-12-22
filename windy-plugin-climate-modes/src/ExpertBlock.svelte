@@ -20,7 +20,7 @@
             </span>
         {/if}
         <div class="src">
-            Source: <a href={note.url} target="_blank" rel="noopener noreferrer">{note.source} {note.title}</a> ({note.license})
+            Source: <a href={safeUrl(note.url)} target="_blank" rel="noopener noreferrer">{note.source} {note.title}</a> ({note.license})
         </div>
     </div>
 </div>
@@ -28,6 +28,7 @@
 <script lang="ts">
     import { formatDay } from './modes';
     import { isStale } from './modeNotes';
+    import { safeUrl } from './safeText';
 
     import type { ExpertNote } from './modeNotes';
 

@@ -29,7 +29,7 @@
                     {r.text}
                     <span class="src">
                         {#each r.sources as s, i}
-                            {i ? '; ' : ''}<a href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a>
+                            {i ? '; ' : ''}<a href={safeUrl(s.url)} target="_blank" rel="noopener noreferrer">{s.label}</a>
                         {/each}
                     </span>
                 </div>
@@ -47,6 +47,7 @@
 </Disclosure>
 
 <script lang="ts">
+    import { safeUrl } from './safeText';
     import Disclosure from './Disclosure.svelte';
     import ExpertBlock from './ExpertBlock.svelte';
     import { analyseMode, expertNotesFor } from './modeNotes';

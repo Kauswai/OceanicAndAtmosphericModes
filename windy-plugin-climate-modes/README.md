@@ -180,6 +180,8 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 
 ## Changelog
 
+- **2.3.2** (Dec 2026): security: hover boxes show data as plain text instead of HTML, links from the data
+  must be https, dev server only reachable from this computer.
 - **2.3.1** (Dec 2026): Eastness moved from its own tab to a card beside Wind bursts on the ENSO tab.
 - **2.3.0** (Dec 2026): Eastness tab (ENSO Longitude Index since 1982, compare years, analogues)
   and an interactive equatorial OHC depth section with the 20 °C isotherm (loaded from `section.json`).

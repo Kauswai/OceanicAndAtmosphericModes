@@ -22,8 +22,6 @@ on:
 
 permissions:
     contents: read
-    pages: write
-    id-token: write
 
 concurrency:
     group: pages
@@ -31,6 +29,10 @@ concurrency:
 
 jobs:
     build:
+        # runs third-party packages: read-only
+        permissions:
+            contents: read
+            pages: read
         runs-on: ubuntu-24.04
         timeout-minutes: 90
         defaults:
@@ -38,6 +40,8 @@ jobs:
                 working-directory: windy-plugin-climate-modes
         steps:
             - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
 
             - uses: actions/setup-python@v7
               if: github.event_name != 'push'
@@ -76,7 +80,7 @@ jobs:
             - name: Build plugin
               run: |
                   # a failed build must not block the data update: keep the published plugin.js
-                  if npm install --no-audit --no-fund && npm run build; then
+                  if npm ci --no-audit --no-fund && npm run build; then
                     cp dist/plugin.min.js site/plugin.js
                   else
                     echo "::warning::plugin build failed, re-publishing the previous plugin.js"
@@ -99,6 +103,9 @@ jobs:
 
     deploy:
         needs: build
+        permissions:
+            pages: write
+            id-token: write
         runs-on: ubuntu-24.04
         environment:
             name: github-pages

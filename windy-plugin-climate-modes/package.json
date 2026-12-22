@@ -1,6 +1,6 @@
 {
     "name": "windy-plugin-climate-modes",
-    "version": "2.3.1",
+    "version": "2.3.2",
     "description": "Windy plugin: ENSO (RONI, ONI, OISST/CDAS/CPC), IOD, Atlantic & coastal Niños on the map, plus ~30 ocean, stratosphere and atmosphere modes with GEFS/CFSv2 ensemble forecasts and expert commentary",
     "main": "dist/plugin.min.js",
     "type": "module",

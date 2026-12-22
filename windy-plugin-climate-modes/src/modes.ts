@@ -1039,7 +1039,8 @@ export const MODES: ModeDef[] = [
     },
 ];
 
-export const MODE_BY_ID: Record<string, ModeDef> = Object.fromEntries(MODES.map(m => [m.id, m]));
+/** No prototype, so ids from the page address such as 'constructor' find nothing */
+export const MODE_BY_ID: Record<string, ModeDef> = Object.assign(Object.create(null), Object.fromEntries(MODES.map(m => [m.id, m])));
 
 export type Phase = 'pos' | 'neg' | 'neutral';
 

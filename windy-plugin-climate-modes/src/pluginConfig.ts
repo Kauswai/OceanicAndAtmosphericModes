@@ -2,7 +2,7 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
     name: 'windy-plugin-climate-modes',
-    version: '2.3.1',
+    version: '2.3.2',
     icon: '🌊',
     title: 'Climate modes & oscillations',
     description:

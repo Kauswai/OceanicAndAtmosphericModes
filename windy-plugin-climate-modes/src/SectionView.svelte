@@ -34,7 +34,7 @@
             />
             {#if tip}
                 <div class="sv__tip size-xxs" style:left="{Math.min(tip.x + 10, width - 190)}px" style:top="{Math.max(0, tip.y - 40)}px">
-                    {@html tip.html}
+                    <TipLines lines={tip.lines} />
                 </div>
             {/if}
         </div>
@@ -59,6 +59,10 @@
 </div>
 
 <script lang="ts">
+    import { b, line as tipLine } from './safeText';
+    import TipLines from './TipLines.svelte';
+
+    import type { TipLine } from './safeText';
     import { onDestroy, onMount } from 'svelte';
     import { anomalyColor, fmt, formatDay, loadSection } from './modes';
     import type { Num, SectionData } from './modes';
@@ -78,7 +82,7 @@
     let idx = 0;
     let playing = false;
     let timer: ReturnType<typeof setInterval> | null = null;
-    let tip: { x: number; y: number; html: string } | null = null;
+    let tip: { x: number; y: number; lines: TipLine[] } | null = null;
 
     const val = (s: SectionData, i: number, z: number, x: number): Num => {
         const v = s.anom[i][z][x];
@@ -261,9 +265,10 @@
         tip = {
             x,
             y,
-            html:
-                `${lonLabel(sec.lons[j])}, ${k >= 0 ? sec.depths[k] : Math.round(z)} m: <b>${v === null ? '–' : fmt(v, 1)} °C</b><br>` +
-                `20 °C at ${d ?? '–'} m (normal ${dc ?? '–'} m)`,
+            lines: [
+                tipLine(`${lonLabel(sec.lons[j])}, ${k >= 0 ? sec.depths[k] : Math.round(z)} m: `, b(`${v === null ? '–' : fmt(v, 1)} °C`)),
+                tipLine(`20 °C at ${d ?? '–'} m (normal ${dc ?? '–'} m)`),
+            ],
         };
     }
 
