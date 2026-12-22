@@ -26,12 +26,13 @@ The GPL covers only the code above. It does **not** apply to, claim any rights o
 the terms of the data that the pipeline downloads. That data stays under its providers' own
 licences, terms of use and citation requests. The same goes for the published `modes.json` and
 for the derived files kept in the repository (`pipeline/daily_clim.npz`,
-`pipeline/patterns.json`, `pipeline/aam_calibration.json`), as far as they are built from that
+`pipeline/patterns.json`, `pipeline/aam_calibration.json`, `pipeline/eli_history.json`,
+`pipeline/godas_clim.npz`), as far as they are built from that
 data.
 
 | Provider | Data used | Terms |
 | --- | --- | --- |
-| NOAA PSL | ERSST v6, OISST v2.1 climatology, NCEP/NCAR Reanalysis 1 (850 hPa wind climatology), TPI, DMI and AMO reference series | Citation and use notes on each [PSL dataset page](https://psl.noaa.gov/data/gridded/) |
+| NOAA PSL | ERSST v6, OISST v2.1 climatology and daily OISST (ENSO Longitude Index), GODAS potential temperature (1991–2020 climatology), NCEP/NCAR Reanalysis 1 (850 hPa wind climatology), TPI, DMI and AMO reference series | Citation and use notes on each [PSL dataset page](https://psl.noaa.gov/data/gridded/) |
 | NOAA NCEI | OISST v2.1 (Climate Data Record), PDO index | [NOAA data licence](https://www.ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ncdc:C00844) |
 | NOAA CPC | ONI, RONI, weekly and monthly Niño indices, SOI, equatorial SOI, QBO, AO / NAO / PNA / AAO and their GEFS forecasts, CFSv2 and NMME real-time anomalies | [NWS disclaimer and use](https://www.weather.gov/disclaimer) |
 | NOAA NCEP | GEFS, CFS / CDAS SST, via NOMADS and the [NOAA Open Data Dissemination program on AWS](https://registry.opendata.aws/collab/noaa/) | [NOAA ODD terms](https://www.noaa.gov/information-technology/open-data-dissemination) |
@@ -42,6 +43,7 @@ data.
 | FU Berlin / KIT | Monthly QBO zonal wind at Singapore (Canton, Gan before) | Cite Naujokat (1986), *J. Atmos. Sci.* 43, 1873, and the FU Berlin / KIT QBO data set |
 | NOAA CPC | Expert commentary quoted in the notes: ENSO Diagnostic Discussion, Monthly Ocean Briefing (global ocean monitoring), Global Tropics Hazards Outlook (via the MJO feed) | US Government work, public domain; [NWS disclaimer and use](https://www.weather.gov/disclaimer) |
 | Bureau of Meteorology (Australia) | Climate Driver Update text on ENSO, IOD and SAM, quoted in the notes | Bureau of Meteorology, © Commonwealth of Australia. Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); see the [BoM copyright notice](https://www.bom.gov.au/other/copyright.shtml) |
+| ECMWF | IFS ensemble (ENS) open data behind the ECMWF MJO forecast, computed by the MJO plugin and read from its feed | © ECMWF, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); see the [ECMWF open data terms](https://www.ecmwf.int/en/forecasts/datasets/open-data). Modified: converted to MJO indices |
 | D. Vimont, UW–Madison | PMM and AMM indices | Cite Chiang & Vimont (2004), *J. Climate* 17, 4143 |
 | E. Di Lorenzo, o3d.org | NPGO index | Cite Di Lorenzo et al. (2008), *GRL* 35, L08607 |
 

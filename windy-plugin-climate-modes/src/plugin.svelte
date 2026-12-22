@@ -19,6 +19,10 @@
         </div>
     {/if}
 
+    {#if mapUnavailable}
+        <div class="cm-msg">Map overlay unavailable. <button class="linkbtn" on:click={attachMap}>Retry map</button></div>
+    {/if}
+
     {#if data}
         <div class="status size-xs">
             <span>Data built {data.generated.replace('T', ' ').replace('Z', '')} UTC · {sinceText}</span>
@@ -111,7 +115,11 @@
             {/each}
         {/if}
 
-        {#if tab !== 'atmos'}
+        {#if tab === 'eli'}
+            <EliPanel eli={data.eli} />
+        {/if}
+
+        {#if tab !== 'atmos' && tab !== 'eli'}
             <div class="mapopts size-s">
                 <label><input type="checkbox" bind:checked={mapVisible} /> On map</label>
                 <select aria-label="Overlay data source" bind:value={mapSource} disabled={!mapVisible}>
@@ -162,7 +170,7 @@
                     <button class="detail__close" on:click={() => (selectedId = null)} title="Close graph">×</button>
                 </div>
 
-                {#if data && mapVisible && tab !== 'atmos' && m.map && mapLayers[m.map.layer]}
+                {#if data && mapVisible && tab !== 'atmos' && tab !== 'eli' && m.map && mapLayers[m.map.layer]}
                     <div class="mapinfo size-xs muted">
                         {#each mapReadings(data, m, mapSource, mapStep).readings as reading}
                             <div>Map · {reading.name} {fmt(reading.v)}{reading.v !== null ? ' °C' : ''} · {reading.when}</div>
@@ -172,6 +180,8 @@
 
                 {#if m.mjo && !mjo}
                     <div class="cm-msg size-s">MJO data could not be loaded from the MJO plugin's feed.</div>
+                {:else if m.view === 'section'}
+                    <SectionView />
                 {:else if s.heat}
                     {#each s.heat as h (h.name)}
                         <Heatmap spec={h} />
@@ -186,6 +196,18 @@
                                 >{hc.label}</button
                             >
                         {/each}
+                        {#if m.mjo && mjo?.forecasts?.ecmwf}
+                            <span class="hist__sep">· Model</span>
+                            {#each ['gefs', 'ecmwf'] as mk}
+                                <button
+                                    class="chip"
+                                    class:chip--on={mjoModel === mk}
+                                    on:click={() => (mjoModel = mk === 'ecmwf' ? 'ecmwf' : 'gefs')}
+                                >
+                                    {mk === 'ecmwf' ? 'ECMWF' : 'GEFS'}
+                                </button>
+                            {/each}
+                        {/if}
                     </div>
 
                     <Chart
@@ -214,16 +236,18 @@
                             · {stepValues(fc.members, step).length} valid
                             {fc.model} members · mean <b>{fmtMode(s.mode, fc.mean[step])}</b>
                         </div>
-                        <div class="probs__bar">
-                            <div class="probs__neg" style:width="{sh.neg * 100}%">{#if sh.neg >= 0.12}{Math.round(sh.neg * 100)}%{/if}</div>
-                            <div class="probs__neu" style:width="{sh.neutral * 100}%">
-                                {#if sh.neutral >= 0.12}{Math.round(sh.neutral * 100)}%{/if}
+                        {#if m.pos || m.neg}
+                            <div class="probs__bar">
+                                <div class="probs__neg" style:width="{sh.neg * 100}%">{#if sh.neg >= 0.12}{Math.round(sh.neg * 100)}%{/if}</div>
+                                <div class="probs__neu" style:width="{sh.neutral * 100}%">
+                                    {#if sh.neutral >= 0.12}{Math.round(sh.neutral * 100)}%{/if}
+                                </div>
+                                <div class="probs__pos" style:width="{sh.pos * 100}%">{#if sh.pos >= 0.12}{Math.round(sh.pos * 100)}%{/if}</div>
                             </div>
-                            <div class="probs__pos" style:width="{sh.pos * 100}%">{#if sh.pos >= 0.12}{Math.round(sh.pos * 100)}%{/if}</div>
-                        </div>
-                        <div class="probs__legend size-xxs">
-                            <span class="n">{m.neg}</span><span>{m.neutral}</span><span class="p">{m.pos}</span>
-                        </div>
+                            <div class="probs__legend size-xxs">
+                                <span class="n">{m.neg}</span><span>{m.neutral}</span><span class="p">{m.pos}</span>
+                            </div>
+                        {/if}
                         <div class="steps">
                             <button class="day__btn" on:click={() => selectStep((step ?? 0) - 1)} disabled={step <= 0}>‹</button>
                             <input type="range" min="0" max={fc.labels.length - 1} value={step} on:input={e => selectStep(+e.currentTarget.value)} />
@@ -234,7 +258,7 @@
                     </div>
                 {/if}
 
-                {#if !s.heat}
+                {#if !s.heat && !m.view}
                 <div class="opts size-s">
                     {#if s.forecast}
                         <label><input type="checkbox" bind:checked={showMean} /> Ensemble mean</label>
@@ -287,7 +311,7 @@
                 <div class="desc size-xs">{m.description}</div>
 
                 <div class="foot size-xxs">
-                    {s.heat ? "Data" : "Observed"}: {s.obsSource}{#if s.daily.length}; daily: NOAA OISST v2.1 and NCEP CDAS SST{/if}.
+                    {s.heat || m.view ? "Data" : "Observed"}: {s.obsSource}{#if s.daily.length}; daily: NOAA OISST v2.1 and NCEP CDAS SST{/if}.
                     {#if s.forecast}
                         Forecast: {s.forecast.model}, {s.forecast.members.length} members, init {s.forecast.init.replace('T', ' ')}
                         ({s.forecast.source}).
@@ -300,7 +324,7 @@
                     <Notes bind:open={notesOpen} series={s} ctx={notesCtx} title={m.id === 'roni' ? 'ENSO behaviour' : `${m.short} behaviour`} />
                 {/key}
             </div>
-        {:else}
+        {:else if tab !== 'eli'}
             <div class="hint size-s">
                 {tab === 'enso' ? 'Click the RONI card or a table row' : 'Click a mode'} to show its graph with the observed record,
                 official series and ensemble forecast.
@@ -368,19 +392,23 @@
     import Disclosure from './Disclosure.svelte';
     import ExpertBlock from './ExpertBlock.svelte';
     import Heatmap from './Heatmap.svelte';
+    import SectionView from './SectionView.svelte';
+    import EliPanel from './EliPanel.svelte';
     import Notes from './Notes.svelte';
     import { expertNotesFor } from './modeNotes';
     import type { NotesContext } from './modeNotes';
 
     import type { MapSource } from './mapOverlay';
-    import type { Group, MapLayerId, MjoData, ModeSeries, ModesData } from './modes';
+    import type { Group, MapLayerId, MjoData, MjoModelKey, ModeSeries, ModesData } from './modes';
 
     const { title } = config;
     const MODEL_COLORS = ['#c792ea', '#7fdbca', '#f78c6c', '#82aaff', '#c3e88d', '#ffcb6b', '#ff5370'];
-    const TABS: { id: Group; label: string }[] = [
+    type Tab = Group | 'eli';
+    const TABS: { id: Tab; label: string }[] = [
         { id: 'enso', label: 'ENSO' },
         { id: 'ocean', label: 'Ocean modes' },
         { id: 'atmos', label: 'Atmosphere' },
+        { id: 'eli', label: 'Eastness' },
     ];
     const READING_MODE: Record<string, string> = {
         nino12: 'nino12',
@@ -402,7 +430,7 @@
     let now = Date.now();
     let urlInput = getDataUrl();
 
-    let tab: Group = 'enso';
+    let tab: Tab = 'enso';
     let selectedId: string | null = null;
     let step: number | null = null;
 
@@ -413,6 +441,7 @@
     let showOfficial = true;
     let showDaily = true;
     let syncTimeline = true;
+    let mjoModel: MjoModelKey = 'gefs';
     let history: Record<string, number> = { monthly: 365, daily: 90 };
 
     let notesOpen = true;
@@ -423,9 +452,45 @@
 
     let timestamp: number = store.get('timestamp');
     let layer: ModesMapLayer | null = null;
+    let mounted = false;
+    let waitingForMap = false;
+    let mapUnavailable = false;
     let timestampListener: number | null = null;
     let refreshTimer: ReturnType<typeof setInterval> | null = null;
+    let fitTimers: ReturnType<typeof setTimeout>[] = [];
     let sectionEl: HTMLElement;
+
+    // Windy can mount the pane before its map is initialised (e.g. when opened directly
+    // from a plugin URL at start-up): wait for it, then attach.
+    function attachMap() {
+        if (!mounted || layer) {
+            return;
+        }
+        const mapApi = (
+            window as unknown as {
+                W?: { map?: { map?: unknown; whenMapInitialized?: (cb: () => void) => void } };
+            }
+        ).W?.map;
+        if (!mapApi?.map && mapApi?.whenMapInitialized && !waitingForMap) {
+            waitingForMap = true;
+            mapApi.whenMapInitialized(() => {
+                waitingForMap = false;
+                attachMap();
+            });
+            return;
+        }
+        try {
+            layer = new ModesMapLayer(id => {
+                if (selectedId !== id) {
+                    select(id);
+                }
+            });
+            mapUnavailable = false;
+        } catch (err) {
+            mapUnavailable = !waitingForMap;
+            console.warn('windy-plugin-climate-modes: map unavailable', err);
+        }
+    }
 
     /**
      * Windy's desktop pane can extend below the visible window, which makes the end of the
@@ -443,7 +508,7 @@
         }
     }
 
-    $: all = data ? MODES.map(m => seriesFor(data!, m, mjo)) : [];
+    $: all = data ? MODES.map(m => seriesFor(data!, m, mjo, mjoModel)) : [];
     $: byId = Object.fromEntries(all.map(s => [s.mode.id, s])) as Record<string, ModeSeries>;
     $: selected = (selectedId && byId[selectedId]) || null;
     $: readings = data ? ensoReadings(data) : [];
@@ -459,7 +524,7 @@
 
     $: if (layer) {
         layer.render(data, {
-            visible: mapVisible && tab !== 'atmos',
+            visible: mapVisible && tab !== 'atmos' && tab !== 'eli',
             layers: mapLayers,
             selected: selectedId,
             source: mapSource,
@@ -467,7 +532,7 @@
         });
     }
 
-    function groupSections(list: ModeSeries[], g: Group) {
+    function groupSections(list: ModeSeries[], g: Tab) {
         const items = list.filter(s => s.mode.group === g);
         const out: { title: string; items: ModeSeries[] }[] = [];
         for (const s of items) {
@@ -550,7 +615,7 @@
         return note[id] || '';
     }
 
-    function setTab(t: Group) {
+    function setTab(t: Tab) {
         tab = t;
         if (selectedId && MODE_BY_ID[selectedId].group !== t) {
             selectedId = null;
@@ -631,6 +696,7 @@
             if (!data.daily?.oisst && mapSource === 'week') {
                 mapSource = 'month';
             }
+            attachMap();
         } catch (e) {
             error = (e as Error).message;
         } finally {
@@ -652,7 +718,8 @@
 
     /** Opening the plugin, optionally with a mode: { mode: 'roni' } */
     export const onopen = (params: unknown) => {
-        setTimeout(fitToViewport, 600);
+        attachMap();
+        fitTimers.push(setTimeout(fitToViewport, 600));
         const id = (params as { mode?: string } | undefined)?.mode;
         if (id && MODE_BY_ID[id] && data) {
             select(id);
@@ -663,15 +730,12 @@
     };
 
     onMount(() => {
-        layer = new ModesMapLayer(id => {
-            if (selectedId !== id) {
-                select(id);
-            }
-        });
+        mounted = true;
+        attachMap();
         timestampListener = store.on('timestamp', onTimestamp);
         window.addEventListener('resize', fitToViewport);
         // the pane slides in: measure again once it has settled
-        [0, 300, 800, 2000].forEach(ms => setTimeout(fitToViewport, ms));
+        [0, 300, 800, 2000].forEach(ms => fitTimers.push(setTimeout(fitToViewport, ms)));
         refreshTimer = setInterval(() => {
             now = Date.now();
             if (!loading && Date.now() - loadedAt > REFRESH_MS) {
@@ -682,12 +746,15 @@
     });
 
     onDestroy(() => {
+        mounted = false;
         if (timestampListener !== null) {
             store.off(timestampListener);
         }
         if (refreshTimer) {
             clearInterval(refreshTimer);
         }
+        fitTimers.forEach(clearTimeout);
+        fitTimers = [];
         window.removeEventListener('resize', fitToViewport);
         layer?.destroy();
         layer = null;
@@ -960,10 +1027,15 @@
     }
     .hist {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 4px;
         margin: 4px 0 6px;
         opacity: 0.85;
+        &__sep {
+            margin-left: 6px;
+            opacity: 0.7;
+        }
     }
     .chip {
         padding: 1px 8px;

@@ -143,7 +143,7 @@ BRIEFING_TAGS = [
     ('kelvin', r'Kelvin|D20|thermocline|subsurface (warming|anomal|temperature)'),
     ('wwb', r'[Ww]esterly wind|WWB'),
     ('pdo', r'\bPDO'),
-    ('iod', r'\bIOD\b|\bDMI\b|Indian Ocean Dipole'),
+    ('iod', r'\bIOD\b|\bDMI\b|(?<!Subtropical )Indian Ocean Dipole'),
     ('iobm', r'\bIOBM\b|Indian Ocean Basin Mode'),
     ('atl', r'ATL ?3|Atl ?3|Atlantic Ni|thermocline in the (western|eastern|) ?\(?\w*\)? ?Atlantic|along eastern \(western\) thermocline in the Atlantic'),
     ('amm', r'north tropical At|tropical North (and South )?Atlantic|\bTNA\b|Meridional (Gradient|Mode)'),
@@ -213,7 +213,8 @@ def _bullets(page_text: str) -> list[str]:
     clean = []
     for b in out:
         b = re.sub(r'\s+', ' ', b).replace(' ,', ',').strip()
-        b = re.sub(r'(\d)\s?o\s?C\b', r'\1 °C', b).replace('⁰C', ' °C').replace('⁰', '°').replace('oC', '°C')
+        b = re.sub(r'(\d)\s?o\s?C\b', r'\1 °C', b).replace('⁰C', ' °C').replace('⁰', '°')
+        b = re.sub(r'\boC\b', '°C', b)
         if 'Ã' in b or 'Â' in b:
             try:
                 b = b.encode('latin-1').decode('utf-8')

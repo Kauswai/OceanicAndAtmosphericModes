@@ -13,7 +13,13 @@ table of Niño 1+2 / 3 / 3.4 / 4 and relative Niño 3.4 from five sources: OISST
 CDAS SST (latest day, runs cooler than OISST), CPC weekly OISST, CPC monthly OISST and ERSSTv6.
 *Ocean dynamics*: warm water volume (PMEL), equatorial 0–300 m heat content (CPC GODAS), a
 Kelvin-wave Hovmöller (GODAS pentads, 0–300 m, 2°S–2°N) and a westerly-wind-burst Hovmöller
-(GEFS 850 hPa zonal wind anomaly, 5°S–5°N, with the 16-day ensemble-mean forecast).
+(GEFS 850 hPa zonal wind anomaly, 5°S–5°N, with the 16-day ensemble-mean forecast), and an
+interactive depth section of equatorial Pacific temperature anomaly (GODAS pentads, 5°S–5°N, 0–459 m,
+with the 20 °C isotherm and its 1991–2020 normal; slider and play through the last year).
+
+**Eastness** – the ENSO Longitude Index (Williams & Patricola 2018): the mean longitude of Pacific
+SST above the tropical-mean SST, from daily OISST v2.1 (15-day mean), drawn for every year since 1982
+against the 1991–2020 normal, with a year to compare, rank for the date and closest analogue years.
 
 **Ocean modes** – Indian Ocean: IOD, IOBM, Ningaloo Niño, SIOD · Atlantic: Atlantic Niño, AMM,
 Benguela Niño, Dakar Niño, SASD, AMO · Pacific: PDO, IPO (TPI), NPGO, PMM, SPMM region,
@@ -21,7 +27,8 @@ California Niño, Chile Niño. Daily OISST / CDAS, monthly ERSSTv6, CFSv2 9-mont
 official series overlaid where published (NCEI PDO, PSL TPI, Vimont PMM / AMM, NPGO).
 
 **Atmosphere** – AO, NAO, PNA, SAM (CPC daily + GEFS), SOI and equatorial SOI (CPC), AAM (GEFS,
-with NASA's observed AAM), MJO amplitude (from the MJO plugin's feed).
+with NASA's observed AAM), MJO amplitude (from the MJO plugin's feed,
+with its GEFS or ECMWF ensemble forecast).
 *Stratosphere*: QBO at 50 hPa (GEFS daily + CPC 50 / 30 hPa monthly) and a QBO time–height
 section (Singapore radiosondes 70–10 hPa monthly, GEFS 100–1 hPa daily + forecast); polar vortex
 at 10 and 50 hPa, 60°N; 10 hPa polar-cap temperature; wave-1 and wave-2 amplitude of 10 hPa
@@ -146,6 +153,8 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 | `pipeline/sst_indices.py` | index regions and formulas (shared by obs and forecasts) |
 | `pipeline/aam.py` | GEFS AAM, QBO profile, vortex, waves, heat flux, 850 hPa wind; NASA references |
 | `pipeline/ocean_dyn.py` | WWV, heat content, GODAS Kelvin-wave section, Singapore QBO |
+| `pipeline/eli.py` | ENSO Longitude Index from daily OISST (PSL OPeNDAP); history 1982 on in `eli_history.json` |
+| `pipeline/ocean_section.py` | GODAS equatorial depth section → `section.json`; 1991–2020 climatology in `godas_clim.npz` |
 | `pipeline/commentary.py` | expert commentary: CPC ENSO discussion, CPC Monthly Ocean Briefing (PDF), BoM Climate Driver Update, tagged by mode |
 | `pipeline/calibrate.py` | fits `patterns.json` (PDO, PMM) and validates all SST indices (run once) |
 | `pipeline/calibrate_aam.py` | fits `aam_calibration.json`: AAM climatology / offset vs NASA MERRA-2, 850 hPa wind climatology (run once) |
@@ -171,6 +180,11 @@ see <https://docs.windy-plugins.com/>). Optionally add `src/screenshot.jpg` for 
 
 ## Changelog
 
+- **2.3.0** (Dec 2026): Eastness tab (ENSO Longitude Index since 1982, compare years, analogues)
+  and an interactive equatorial OHC depth section with the 20 °C isotherm (loaded from `section.json`).
+  MJO graph: choice of GEFS or ECMWF ensemble. Fixes: forecast lines break at missing values, the
+  map overlay waits for Windy's map and can be retried, missing GEFS members or analyses no longer
+  blank a section, and subtropical-dipole commentary is no longer tagged as IOD.
 - **2.2.0** (Dec 2026): notes for every mode in the style of the MJO plugin (past week / latest,
   recent history with record ranks since 1950, forecast, physical reasons with sources) and quoted
   expert commentary from NOAA CPC and the Bureau of Meteorology; per-tab commentary lists.

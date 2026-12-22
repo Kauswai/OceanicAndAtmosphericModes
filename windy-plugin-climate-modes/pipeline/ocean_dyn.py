@@ -90,7 +90,11 @@ def kelvin(cache: Path, days: int = 365) -> dict:
         top, bot = edges[:-1], np.minimum(edges[1:], 300.0)
         w = np.clip(bot - top, 0, None)
         sel = np.abs(lat) <= 2
-        prof = np.nansum(x * w[None, :, None, None], axis=1) / w.sum()  # (time, lat, lon)
+        w_b = w[None, :, None, None]
+        valid = np.isfinite(x)
+        w_sum = np.where(valid, w_b, 0.0).sum(axis=1)
+        with np.errstate(invalid='ignore', divide='ignore'):
+            prof = np.where(w_sum > 0, np.nansum(x * w_b, axis=1) / w_sum, np.nan)  # (time, lat, lon)
         prof = np.nanmean(prof[:, sel, :], axis=1)  # (time, lon)
         # 2 degree bins
         nb = len(lon) // 2

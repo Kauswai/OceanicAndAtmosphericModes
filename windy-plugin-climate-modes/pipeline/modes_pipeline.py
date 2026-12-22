@@ -33,7 +33,9 @@ import numpy as np
 import aam
 import daily_sst
 import commentary
+import eli
 import ocean_dyn
+import ocean_section
 import official
 from common import download, http_get, log, rnd, utcnow, ym_str
 from ersst import anomalies, climatology, load_ersst, ocean_mask
@@ -295,7 +297,7 @@ def gefs_series(cache: Path | None, pool: ThreadPoolExecutor) -> dict:
 
     # QBO height profile: analyses + ensemble-mean forecast
     q_hist = res['hist']['qbo']
-    q_mean = res['members']['qbo'].mean(axis=0)  # (lead, level)
+    q_mean = np.nanmean(res['members']['qbo'], axis=0)  # (lead, level)
     out['hov']['qboGefs'] = {
         'name': 'Zonal-mean zonal wind 5S-5N (GEFS)',
         'source': 'GEFS control 00Z analyses, then the 31-member ensemble mean',
@@ -306,7 +308,7 @@ def gefs_series(cache: Path | None, pool: ThreadPoolExecutor) -> dict:
     }
     # equatorial 850 hPa wind anomaly: westerly wind bursts
     w_hist = res['hist']['u850eq']
-    w_mean = res['members']['u850eq'].mean(axis=0)
+    w_mean = np.nanmean(res['members']['u850eq'], axis=0)
     out['hov']['wwb'] = {
         'name': '850 hPa zonal wind anomaly 5S-5N',
         'source': 'GEFS control 00Z analyses, then the ensemble mean; anomaly vs NCEP/NCAR R1 1991-2020',
@@ -421,6 +423,16 @@ def run(out_path: Path, cache: Path, workers: int = 24, skip_gefs: bool = False)
         data['tele'].update(g.get('tele', {}))
         data['hov'].update(g.get('hov', {}))
     data['notes'] = safe('expert commentary', commentary.build, cache) or []
+    data['eli'] = safe('ENSO Longitude Index', eli.build)
+    sec = safe('GODAS depth section', ocean_section.build, cache)
+    if sec:
+        sec_path = out_path.parent / 'section.json'
+        sec_path.parent.mkdir(parents=True, exist_ok=True)
+        sec_path.write_text(json.dumps(sec, separators=(',', ':'), allow_nan=False))
+        log(f'wrote {sec_path} ({sec_path.stat().st_size / 1024:.1f} kB)')
+        data['section'] = ocean_section.summary(sec)
+    else:
+        data['section'] = None
     refs = safe('NASA references', nasa_references, cache) or {}
     for key, extra in refs.items():
         if data['tele'].get(key):
@@ -434,7 +446,7 @@ def run(out_path: Path, cache: Path, workers: int = 24, skip_gefs: bool = False)
         try:
             old = json.loads(out_path.read_text())
             if old.get('version') == 2:
-                for k in ('daily', 'seasonal', 'weekly', 'official'):
+                for k in ('daily', 'seasonal', 'weekly', 'official', 'eli', 'section'):
                     if not data[k] and old.get(k):
                         data[k] = old[k]
                 for k, v in (old.get('official') or {}).items():

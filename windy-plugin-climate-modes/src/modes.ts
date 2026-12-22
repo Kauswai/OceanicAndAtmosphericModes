@@ -75,6 +75,61 @@ export interface HeatSpec {
     forecastFrom?: string;
 }
 
+/** Commentary item written by the pipeline (data.notes) */
+export interface ExpertNote {
+    id: string;
+    source: string;
+    title: string;
+    url: string;
+    issued: string | null;
+    next?: string | null;
+    status?: string | null;
+    headline?: string | null;
+    cadenceDays: number;
+    license: string;
+    modes: string[];
+    paragraphs: string[];
+    bullets?: boolean;
+}
+
+/** Equatorial Pacific depth section, published as section.json (written by pipeline/ocean_section.py) */
+export interface SectionData {
+    name: string;
+    source: string;
+    unit: string;
+    /** anomalies are stored as integers; multiply by scale */
+    scale: number;
+    lons: number[];
+    depths: number[];
+    dates: string[];
+    anom: Num[][][];
+    d20: Num[][];
+    d20clim: Num[][];
+}
+
+/** Latest-pentad summary of the section, kept in modes.json for the card */
+export interface SectionSummary {
+    date: string;
+    max: number;
+    maxLon: number;
+    maxDepth: number;
+    d20East: Num;
+    d20West: Num;
+}
+
+/** ENSO Longitude Index (written by pipeline/eli.py) */
+export interface EliData {
+    name: string;
+    source: string;
+    method: string;
+    climYears: [number, number];
+    /** 366 values, leap calendar (Feb 29 at index 59) */
+    clim: Num[];
+    /** per year, one value per calendar day (365 / 366) */
+    years: Record<string, Num[]>;
+    latest: { date: string; value: Num };
+}
+
 export interface ModesData {
     version: number;
     generated: string;
@@ -93,13 +148,28 @@ export interface ModesData {
     } | null;
     tele: Record<string, TeleBlock | null>;
     hov?: Record<string, HeatSpec>;
+    notes?: ExpertNote[];
     validation?: Record<string, number>;
+    eli?: EliData | null;
+    section?: SectionSummary | null;
+}
+
+export type MjoModelKey = 'gefs' | 'ecmwf';
+
+export interface MjoForecast {
+    model?: string;
+    init: string;
+    dates: string[];
+    members: [number, number][][];
+    mean: [number, number][];
 }
 
 /** MJO plugin data, only the parts used here */
 export interface MjoData {
     analysis: { days: { d: string; x: number; y: number }[] };
-    forecast: { init: string; dates: string[]; members: [number, number][][]; mean: [number, number][] };
+    forecast: MjoForecast;
+    forecasts?: Partial<Record<MjoModelKey, MjoForecast>>;
+    commentary?: { source: string; url: string; issued: string | null; paragraphs: string[] } | null;
 }
 
 export type Group = 'enso' | 'ocean' | 'atmos';
@@ -144,6 +214,8 @@ export interface ModeDef {
     mjo?: boolean;
     /** heatmap blocks (data.hov keys) drawn instead of a line graph */
     heat?: string[];
+    /** custom view instead of a graph: the GODAS depth section (section.json) */
+    view?: 'section';
 }
 
 export type MapLayerId = 'enso' | 'tropical' | 'coastal' | 'dipoles';
@@ -321,6 +393,25 @@ export const MODES: ModeDef[] = [
             'Hovmöller of the 0–300 m temperature anomaly along the equator (NOAA CPC GODAS pentads; time runs down). ' +
             'Downwelling (warm) Kelvin waves slope eastward, crossing the Pacific in 2–3 months; they are usually ' +
             'forced by westerly wind bursts. Card value: latest pentad, 180–100°W.',
+    },
+    {
+        id: 'ohc',
+        group: 'enso',
+        section: 'Ocean dynamics',
+        short: 'OHC section',
+        name: 'Equatorial Pacific heat content · depth section 0–459 m, 5°S–5°N',
+        unit: '°C',
+        view: 'section',
+        threshold: 0.5,
+        levels: [4],
+        pos: 'Warm subsurface',
+        neg: 'Cool subsurface',
+        neutral: 'Near normal',
+        description:
+            'Temperature anomaly along the equator by depth and longitude (NOAA CPC GODAS pentads), with the 20 °C ' +
+            'isotherm (a proxy for the thermocline) and its 1991–2020 normal. Move the slider or press play to follow ' +
+            'Kelvin waves: a deep, warm thermocline in the east feeds El Niño, a shallow cool one ends it. ' +
+            'Card value: warmest anomaly in the latest pentad.',
     },
     {
         id: 'wwb',
@@ -926,7 +1017,7 @@ export const MODES: ModeDef[] = [
         neg: '',
         neutral: 'Weak MJO',
         description:
-            'RMM amplitude from the MJO plugin (analysis + GEFS 31-member forecast). Above 1 the MJO is active; ' +
+            'RMM amplitude from the MJO plugin (analysis + GEFS 31-member or ECMWF 50-member forecast). Above 1 the MJO is active; ' +
             'phase shown in the labels. Open the MJO plugin for the phase diagram.',
     },
 ];
@@ -1134,7 +1225,12 @@ function weekMean(points: Point[]): Point | null {
 
 export const MJO_PHASE = (x: number, y: number): number => (Math.floor(((Math.atan2(y, x) * 180) / Math.PI + 180) / 45) % 8) + 1;
 
-export function seriesFor(data: ModesData, mode: ModeDef, mjo: MjoData | null = null): ModeSeries {
+export function seriesFor(
+    data: ModesData,
+    mode: ModeDef,
+    mjo: MjoData | null = null,
+    mjoModel: MjoModelKey = 'gefs',
+): ModeSeries {
     const overlays = (mode.officials || []).map((k, i) => officialLine(data, k, i)).filter((l): l is Line => !!l);
     const base = { mode, overlays, models: [] as ModeSeries['models'], latestWeek: null, latestCdas: null };
 
@@ -1142,13 +1238,16 @@ export function seriesFor(data: ModesData, mode: ModeDef, mjo: MjoData | null = 
         if (!mjo) {
             return { ...base, freq: 'daily', obs: [], obsSource: '', daily: [], overlays: [], forecast: null, latest: null };
         }
+        const selectedKey: MjoModelKey = mjo.forecasts?.[mjoModel] ? mjoModel : 'gefs';
+        const fc = mjo.forecasts?.[selectedKey] || mjo.forecast;
+        const fcModel = fc.model || (selectedKey === 'ecmwf' ? 'ECMWF ENS' : 'GEFS');
         const days = mjo.analysis.days;
         const obs = days.map(d => ({ t: timeOf(d.d), label: d.d, v: Math.hypot(d.x, d.y) }));
         const phase: Record<string, number> = {};
         days.forEach(d => (phase[d.d] = MJO_PHASE(d.x, d.y)));
-        mjo.forecast.dates.forEach((d, i) => (phase[d] = MJO_PHASE(mjo.forecast.mean[i][0], mjo.forecast.mean[i][1])));
+        fc.dates.forEach((d, i) => (phase[d] = MJO_PHASE(fc.mean[i][0], fc.mean[i][1])));
         const last = obs.length ? obs[obs.length - 1].label : '';
-        const keep = mjo.forecast.dates.map((d, i) => (d > last ? i : -1)).filter(i => i >= 0);
+        const keep = fc.dates.map((d, i) => (d > last ? i : -1)).filter(i => i >= 0);
         return {
             ...base,
             freq: 'daily',
@@ -1158,17 +1257,31 @@ export function seriesFor(data: ModesData, mode: ModeDef, mjo: MjoData | null = 
             overlays: [],
             forecast: keep.length
                 ? {
-                      model: 'GEFS',
-                      source: 'MJO plugin, GEFS 31 members',
-                      init: mjo.forecast.init,
-                      labels: keep.map(i => mjo.forecast.dates[i]),
-                      times: keep.map(i => timeOf(mjo.forecast.dates[i])),
-                      members: mjo.forecast.members.map(m => keep.map(i => Math.hypot(m[i][0], m[i][1]))),
-                      mean: keep.map(i => Math.hypot(mjo.forecast.mean[i][0], mjo.forecast.mean[i][1])),
+                      model: fcModel,
+                      source: `MJO plugin, ${fcModel} ${fc.members.length} members`,
+                      init: fc.init,
+                      labels: keep.map(i => fc.dates[i]),
+                      times: keep.map(i => timeOf(fc.dates[i])),
+                      members: fc.members.map(m => keep.map(i => Math.hypot(m[i][0], m[i][1]))),
+                      mean: keep.map(i => Math.hypot(fc.mean[i][0], fc.mean[i][1])),
                   }
                 : null,
             latest: obs.length ? obs[obs.length - 1] : null,
             mjoPhase: phase,
+        };
+    }
+
+    if (mode.view === 'section') {
+        const sm = data.section;
+        return {
+            ...base,
+            freq: 'daily',
+            obs: [],
+            obsSource: 'NOAA CPC GODAS pentads; 20 °C isotherm normal from NOAA PSL GODAS 1991–2020',
+            daily: [],
+            overlays: [],
+            forecast: null,
+            latest: sm ? { t: timeOf(sm.date), label: sm.date, v: sm.max } : null,
         };
     }
 
@@ -1472,6 +1585,30 @@ async function fetchJson(url: string, timeoutMs = 45000): Promise<unknown> {
 }
 
 /** Loads modes.json from the configured URL, falling back to the local dev server. */
+let lastDataUrl = DEFAULT_DATA_URL;
+
+/** section.json sits next to the modes.json that was loaded (falls back to the published copy) */
+export async function loadSection(): Promise<SectionData> {
+    const urls = [lastDataUrl.replace(/modes\.json(\?.*)?$/, 'section.json')];
+    const def = DEFAULT_DATA_URL.replace(/modes\.json$/, 'section.json');
+    if (!urls.includes(def)) {
+        urls.push(def);
+    }
+    let last: unknown = null;
+    for (const url of urls) {
+        try {
+            const s = (await fetchJson(url)) as SectionData;
+            if (!s?.dates?.length || !s.anom) {
+                throw new Error('unexpected data format');
+            }
+            return s;
+        } catch (e) {
+            last = e;
+        }
+    }
+    throw last instanceof Error ? last : new Error('section.json not available');
+}
+
 export async function loadModesData(): Promise<{ data: ModesData; url: string }> {
     // the configured address, then the published default; the local dev server only when
     // the configured address is itself local
@@ -1495,6 +1632,7 @@ export async function loadModesData(): Promise<{ data: ModesData; url: string }>
             }
             data.official = data.official || {};
             data.weekly = data.weekly || {};
+            lastDataUrl = url;
             return { data, url };
         } catch (e) {
             const msg = (e as Error).name === 'AbortError' ? 'timed out' : (e as Error).message;

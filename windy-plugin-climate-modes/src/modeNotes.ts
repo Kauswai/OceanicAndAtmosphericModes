@@ -19,7 +19,8 @@ import {
     strengthOf,
 } from './modes';
 
-import type { ModeDef, ModeSeries, ModesData, MjoData, Num, Phase, Point } from './modes';
+import type { ExpertNote, ModeDef, ModeSeries, ModesData, MjoData, Num, Phase, Point } from './modes';
+export type { ExpertNote };
 
 export interface Source {
     label: string;
@@ -32,22 +33,7 @@ export interface Reason {
     sources: Source[];
 }
 
-/** Commentary item written by the pipeline (data.notes) */
-export interface ExpertNote {
-    id: string;
-    source: string;
-    title: string;
-    url: string;
-    issued: string | null;
-    next?: string | null;
-    status?: string | null;
-    headline?: string | null;
-    cadenceDays: number;
-    license: string;
-    modes: string[];
-    paragraphs: string[];
-    bullets?: boolean;
-}
+/** Source reference for literature citations */
 
 export interface ModeNotes {
     recent: string[];
@@ -169,7 +155,7 @@ function recent(s: ModeSeries, ctx: NotesContext): string[] {
     }
     const last = s.latest;
 
-    if (s.heat) {
+    if (s.heat || m.view) {
         out.push(`Latest analysed value ${val(m, last.v)} (${when(s, last.label)}): ${phaseWords(m, last.v)}.`);
         return out;
     }
@@ -226,7 +212,7 @@ function history(s: ModeSeries, ctx: NotesContext): string[] {
     const m = s.mode;
     const out: string[] = [];
     const obs = s.obs;
-    if (obs.length < 3 || s.heat) {
+    if (obs.length < 3 || s.heat || m.view) {
         return out;
     }
     const last = obs[obs.length - 1];
@@ -498,6 +484,7 @@ const REASONS: Record<string, ReasonFn> = {
     wwv: dynReasons,
     hc: dynReasons,
     kelvin: dynReasons,
+    ohc: dynReasons,
     wwb: dynReasons,
     soi: (s, ctx) => [
         {
@@ -806,12 +793,13 @@ const NOTE_TAGS: Record<string, string[]> = {
     roni: ['enso', 'roni', 'nino34'],
     nino34: ['nino34'],
     hc: ['kelvin', 'wwv'],
+    ohc: ['kelvin', 'wwv'],
     qbop: ['qbo'],
 };
 
 export function expertNotesFor(modeId: string, ctx: NotesContext): ExpertNote[] {
     const tags = NOTE_TAGS[modeId] || [modeId];
-    const items = ((ctx.data as ModesData & { notes?: ExpertNote[] }).notes || []).filter(n => n.modes.some(t => tags.includes(t)));
+    const items = (ctx.data.notes || []).filter(n => n.modes.some(t => tags.includes(t)));
     const mjoNote = mjoCommentary(modeId, ctx);
     if (mjoNote) {
         items.push(mjoNote);
@@ -821,7 +809,7 @@ export function expertNotesFor(modeId: string, ctx: NotesContext): ExpertNote[] 
 }
 
 function mjoCommentary(modeId: string, ctx: NotesContext): ExpertNote | null {
-    const c = (ctx.mjo as (MjoData & { commentary?: { source: string; url: string; issued: string | null; paragraphs: string[] } }) | null)?.commentary;
+    const c = ctx.mjo?.commentary;
     if (modeId !== 'mjo' || !c || !c.paragraphs?.length) {
         return null;
     }

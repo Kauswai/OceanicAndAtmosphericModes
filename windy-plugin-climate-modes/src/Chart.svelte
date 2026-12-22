@@ -70,12 +70,12 @@
                 {/if}
                 {#if showMembers}
                     {#each memberLines as line}
-                        <polyline class="member" points={line} />
+                        <path class="member" d={line} />
                     {/each}
                 {/if}
                 {#if showModels}
                     {#each modelLines as ml, i}
-                        <polyline class="model" style:stroke={MODEL_COLORS[i % MODEL_COLORS.length]} points={ml.line} />
+                        <path class="model" style:stroke={MODEL_COLORS[i % MODEL_COLORS.length]} d={ml.line} />
                     {/each}
                 {/if}
             {/if}
@@ -90,7 +90,7 @@
             {/if}
 
             {#if fc && showMean && meanLine}
-                <polyline class="mean" points={meanLine} />
+                <path class="mean" d={meanLine} />
                 {#each fcPoints as p, i}
                     {#if p}
                         <circle
@@ -147,7 +147,7 @@
     import { createEventDispatcher } from 'svelte';
 
     import {
-        fmt,
+        fmtMode,
         forecastDay,
         formatDay,
         formatMonth,
@@ -225,6 +225,9 @@
             }
             s.forecast.mean.forEach(v => v !== null && vals.push(v));
         }
+        if (!vals.length) {
+            return [-1, 1];
+        }
         let lo = Math.min(...vals);
         let hi = Math.max(...vals);
         const pad = (hi - lo) * 0.08 || 0.5;
@@ -256,18 +259,23 @@
         ? series.models.filter(m => m.values.some(v => v !== null)).map(m => ({ name: m.name, line: lineFrom(m.values, x, y) }))
         : [];
 
-    /** polyline from the latest observation through the forecast steps */
+    /** SVG path from the latest observation through the forecast steps, breaking on null gaps */
     function lineFrom(values: (number | null)[], fx: typeof x, fy: typeof y): string {
-        const out: string[] = [];
+        const parts: string[] = [];
+        let open = false;
         if (anchor && fc && anchor.t < fc.times[0]) {
-            out.push(`${fx(anchor.t).toFixed(1)},${fy(anchor.v).toFixed(1)}`);
+            parts.push(`M${fx(anchor.t).toFixed(1)},${fy(anchor.v).toFixed(1)}`);
+            open = true;
         }
         values.forEach((v, i) => {
             if (v !== null && Number.isFinite(v)) {
-                out.push(`${fx(fc!.times[i]).toFixed(1)},${fy(v).toFixed(1)}`);
+                parts.push(`${open ? 'L' : 'M'}${fx(fc!.times[i]).toFixed(1)},${fy(v).toFixed(1)}`);
+                open = true;
+            } else {
+                open = false;
             }
         });
-        return out.join(' ');
+        return parts.join('');
     }
 
     $: spreadPath = fc ? buildSpread(x, y) : null;
@@ -409,21 +417,29 @@
                 `<b>${monthly ? formatMonth(fc.labels[step]) : formatDay(fc.labels[step])}</b> · ${fc.model} ` +
                     (monthly ? `lead ${step}` : day === null ? '' : `day +${day}`),
             );
-            lines.push(`Ensemble mean <b>${fmt(mean)}</b> ${m.unit} · ${phaseLabel(m, mean)}${mjoText(fc.labels[step])}`);
+            lines.push(`Ensemble mean <b>${fmtMode(m, mean)}</b> ${m.unit} · ${phaseLabel(m, mean)}${mjoText(fc.labels[step])}`);
             if (vals.length) {
                 lines.push(
-                    `10–90 %: ${fmt(quantile(vals, 0.1))} … ${fmt(quantile(vals, 0.9))} ` +
-                        `<small>(range ${fmt(Math.min(...vals))} … ${fmt(Math.max(...vals))})</small>`,
+                    `10–90 %: ${fmtMode(m, quantile(vals, 0.1))} … ${fmtMode(m, quantile(vals, 0.9))} ` +
+                        `<small>(range ${fmtMode(m, Math.min(...vals))} … ${fmtMode(m, Math.max(...vals))})</small>`,
                 );
-                lines.push(
-                    `<span class="p">${Math.round(sh.pos * 100)}% ${m.pos}</span> · ` +
-                        `<span class="n">${Math.round(sh.neg * 100)}% ${m.neg}</span>`,
-                );
+                if (m.pos || m.neg) {
+                    const parts: string[] = [];
+                    if (m.pos) {
+                        parts.push(`<span class="p">${Math.round(sh.pos * 100)}% ${m.pos}</span>`);
+                    }
+                    if (m.neg) {
+                        parts.push(`<span class="n">${Math.round(sh.neg * 100)}% ${m.neg}</span>`);
+                    }
+                    if (parts.length) {
+                        lines.push(parts.join(' · '));
+                    }
+                }
             }
             if (showModels && series.models.length) {
                 const mm = series.models
                     .filter(md => md.values[step] !== null && md.values[step] !== undefined)
-                    .map(md => `${md.name} ${fmt(md.values[step])}`);
+                    .map(md => `${md.name} ${fmtMode(m, md.values[step])}`);
                 if (mm.length) {
                     lines.push(`<small>${mm.join(' · ')}</small>`);
                 }
@@ -434,13 +450,13 @@
                 ht = o.t;
                 lines.push(
                     `<b>${monthly ? formatMonth(o.label) : formatDay(o.label)}</b> · observed`,
-                    `${m.short} <b>${fmt(o.v)}</b> ${m.unit} · ${phaseLabel(m, o.v)}${mjoText(o.label)}`,
+                    `${m.short} <b>${fmtMode(m, o.v)}</b> ${m.unit} · ${phaseLabel(m, o.v)}${mjoText(o.label)}`,
                 );
             }
             for (const ln of overlaysVisible) {
                 const of = nearest(ln.points, o ? o.t : t, monthly ? 16 : 4);
                 if (of) {
-                    lines.push(`<small>${ln.name}: <b>${fmt(of.v)}</b></small>`);
+                    lines.push(`<small>${ln.name}: <b>${fmtMode(m, of.v)}</b></small>`);
                 }
             }
             for (const ln of dailyVisible) {
@@ -449,7 +465,7 @@
                     if (!o) {
                         ht = d.t;
                     }
-                    lines.push(`<small>${ln.name} ${formatDay(d.label)}: <b>${fmt(d.v)}</b></small>`);
+                    lines.push(`<small>${ln.name} ${formatDay(d.label)}: <b>${fmtMode(m, d.v)}</b></small>`);
                 }
             }
         }

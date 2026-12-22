@@ -271,7 +271,11 @@ def build(cache: Path | None, pool: ThreadPoolExecutor, history_days: int = 120,
             continue
         for k in keys:
             hist[k].append((d, transform(k, d, st)))
-    a0 = hist_jobs[d0].result()
+    try:
+        a0 = hist_jobs[d0].result()
+    except Exception as e:
+        log(f'GEFS control analysis {d0} unavailable ({e}); trying gep01 f000')
+        a0 = reader.stats(init, GEFS_MEMBERS[1], 0)
     members = {k: [] for k in keys}
     for m in GEFS_MEMBERS:
         sts = [fc_jobs[(m, k)].result() for k in range(1, lead_days + 1)]

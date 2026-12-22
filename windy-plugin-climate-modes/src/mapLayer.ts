@@ -5,7 +5,9 @@
  * Leaflet GL (Windy's map) vector layers support neither tooltips nor reliable hover, so
  * all interaction goes through HTML (DivIcon) labels; colours are hex (Leaflet GL safe).
  */
-import { map } from '@windy/map';
+// Devtools snapshots W.map at import time. Resolve it on each attach so
+// the pane can recover if Windy initializes the map after the menu opens.
+declare const W: { map?: typeof import('@windy/map') };
 
 import { forecastIndex, mapReadings, mapSourceInfo } from './mapOverlay';
 import { MODES, anomalyColor, fmt, memberShares, phaseLabel, phaseOf, strengthOf } from './modes';
@@ -45,6 +47,10 @@ export class ModesMapLayer {
     private onSelect: (id: string) => void;
 
     constructor(onSelect: (id: string) => void) {
+        const map = W.map?.map;
+        if (!map) {
+            throw new Error('Windy map is not ready');
+        }
         this.onSelect = onSelect;
         this.group = new L.LayerGroup([]);
         this.group.addTo(map);
